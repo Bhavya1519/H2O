@@ -34,7 +34,8 @@ class HydrationService extends ChangeNotifier {
   int get remainingMl => (_targetGoalMl - _currentIntakeMl).clamp(0, _targetGoalMl);
 
   // === IoT Bottle Telemetry ===
-  String _connectedDeviceName = 'H2O Bottle Pro';
+  String _connectedDeviceName = 'H2O Sky Alpine 750ml';
+  String _homeBottleAsset = 'assets/images/home_bottle_sky_alpine.png';
   String _firmwareVersion = 'v2.4.1';
   int _batteryPercent = 92;
   double _waterTempCelsius = 16.5;
@@ -43,12 +44,30 @@ class HydrationService extends ChangeNotifier {
   int _bottleCurrentWaterMl = 550;
 
   String get connectedDeviceName => _connectedDeviceName;
+  String get homeBottleAsset => _homeBottleAsset;
   String get firmwareVersion => _firmwareVersion;
   int get batteryPercent => _batteryPercent;
   double get waterTempCelsius => _waterTempCelsius;
   bool get isConnected => _isConnected;
   int get bottleCapacityMl => _bottleCapacityMl;
   int get bottleCurrentWaterMl => _bottleCurrentWaterMl;
+
+  /// Maps a paired bottle name/identifier to its high-res home cutout asset.
+  static String resolveHomeBottleAsset(String value) {
+    final lower = value.toLowerCase();
+    if (lower.contains('pearl') || lower.contains('gold')) {
+      return 'assets/images/home_bottle_pearl_gold.png';
+    }
+    if (lower.contains('onyx') ||
+        lower.contains('obsidian') ||
+        lower.contains('black')) {
+      return 'assets/images/home_bottle_obsidian.png';
+    }
+    if (lower.contains('midnight') || lower.contains('navy')) {
+      return 'assets/images/home_bottle_navy_alpine.png';
+    }
+    return 'assets/images/home_bottle_sky_alpine.png';
+  }
 
   /// Update bottle water level when a sip is recorded or mock sip occurs
   void onBottleVolumeUpdated(int newVolumeMl) {
@@ -76,7 +95,14 @@ class HydrationService extends ChangeNotifier {
 
   // === Reminder Settings ===
   int _reminderIntervalMinutes = 45;
+  bool _remindersEnabled = true;
   int get reminderIntervalMinutes => _reminderIntervalMinutes;
+  bool get remindersEnabled => _remindersEnabled;
+
+  void setRemindersEnabled(bool enabled) {
+    _remindersEnabled = enabled;
+    notifyListeners();
+  }
 
   // === Hourly Log ===
   final List<HourlyIntake> _hourlyHistory = [
@@ -137,12 +163,19 @@ class HydrationService extends ChangeNotifier {
     int? battery,
     double? waterTemp,
     String? deviceName,
+    String? homeBottleAsset,
     String? firmware,
     int? capacity,
   }) {
     if (battery != null) _batteryPercent = battery;
     if (waterTemp != null) _waterTempCelsius = waterTemp;
-    if (deviceName != null) _connectedDeviceName = deviceName;
+    if (deviceName != null) {
+      _connectedDeviceName = deviceName;
+      if (homeBottleAsset == null) {
+        _homeBottleAsset = resolveHomeBottleAsset(deviceName);
+      }
+    }
+    if (homeBottleAsset != null) _homeBottleAsset = homeBottleAsset;
     if (firmware != null) _firmwareVersion = firmware;
     if (capacity != null) _bottleCapacityMl = capacity;
     notifyListeners();

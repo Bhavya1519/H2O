@@ -380,6 +380,14 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       current.copyWith(todayTotalConsumedMl: 0, lastSipAmount: 0),
     );
   }
+
+  /// Updates the personalized daily hydration target in milliliters.
+  void setDailyTarget(int targetMl) {
+    final current = state.value ?? const WaterBottleState();
+    state = AsyncData(
+      current.copyWith(dailyTargetMl: targetMl.clamp(1000, 5000)),
+    );
+  }
 }
 
 /// Global provider for [WaterBottleNotifier] holding [WaterBottleState].

@@ -3,6 +3,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/splash/presentation/splash_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/onboarding/presentation/sex_screen.dart';
+import '../../features/onboarding/presentation/height_screen.dart';
+import '../../features/onboarding/presentation/current_weight_screen.dart';
+import '../../features/onboarding/presentation/target_weight_screen.dart';
 import '../../features/ble/presentation/ble_scan_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +15,10 @@ import '../theme/app_theme.dart';
 enum AppRoute {
   splash('/'),
   login('/login'),
+  onboardingSex('/onboarding/sex'),
+  onboardingHeight('/onboarding/height'),
+  onboardingWeight('/onboarding/weight'),
+  onboardingTargetWeight('/onboarding/target-weight'),
   bleScan('/ble-scan'),
   dashboard('/dashboard');
 
@@ -83,6 +91,50 @@ final GoRouter appRouter = GoRouter(
         key: state.pageKey,
         child: const LoginScreen(),
         beginOffset: const Offset(0.0, 0.06), // Subtle slide up
+      ),
+    ),
+
+    // 2a. Onboarding Step 1: Sex
+    GoRoute(
+      path: AppRoute.onboardingSex.path,
+      name: 'onboarding-sex',
+      pageBuilder: (context, state) => _buildSlideFadeTransition(
+        key: state.pageKey,
+        child: const SexSelectionScreen(),
+        beginOffset: const Offset(0.10, 0.0),
+      ),
+    ),
+
+    // 2b. Onboarding Step 2: Height
+    GoRoute(
+      path: AppRoute.onboardingHeight.path,
+      name: 'onboarding-height',
+      pageBuilder: (context, state) => _buildSlideFadeTransition(
+        key: state.pageKey,
+        child: const HeightSelectionScreen(),
+        beginOffset: const Offset(0.10, 0.0),
+      ),
+    ),
+
+    // 2c. Onboarding Step 3: Current Weight
+    GoRoute(
+      path: AppRoute.onboardingWeight.path,
+      name: 'onboarding-weight',
+      pageBuilder: (context, state) => _buildSlideFadeTransition(
+        key: state.pageKey,
+        child: const CurrentWeightScreen(),
+        beginOffset: const Offset(0.10, 0.0),
+      ),
+    ),
+
+    // 2d. Onboarding Step 4: Target Weight
+    GoRoute(
+      path: AppRoute.onboardingTargetWeight.path,
+      name: 'onboarding-target-weight',
+      pageBuilder: (context, state) => _buildSlideFadeTransition(
+        key: state.pageKey,
+        child: const TargetWeightScreen(),
+        beginOffset: const Offset(0.10, 0.0),
       ),
     ),
 

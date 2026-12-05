@@ -27,22 +27,27 @@ class HourlyIntakeChart extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'HOURLY RHYTHM',
-                    style: AppTypography.metricCaption.copyWith(
-                      color: AppColors.textCyanHighlight,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'HOURLY RHYTHM',
+                      style: AppTypography.metricCaption.copyWith(
+                        color: AppColors.textCyanHighlight,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  const Text(
-                    'Intake Distribution',
-                    style: AppTypography.titleMedium,
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Intake Distribution',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.titleMedium,
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
