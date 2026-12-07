@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../onboarding/presentation/onboarding_provider.dart';
 import '../data/auth_service.dart';
 
 /// Clean light-mode Login & Registration screen featuring an animated layered
@@ -50,6 +52,10 @@ class _LoginScreenState extends State<LoginScreen>
   void initState() {
     super.initState();
     _authService = widget.authService ?? AuthService();
+    if (AuthService.consumeExpiredNotice()) {
+      _validationError =
+          'Your session expired after 30 days of inactivity. Please sign in again.';
+    }
     _waveController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
@@ -107,7 +113,17 @@ class _LoginScreenState extends State<LoginScreen>
       }
 
       if (!mounted) return;
-      context.go('/onboarding/sex');
+      bool skipOnboarding = false;
+      try {
+        final ob = ProviderScope.containerOf(context, listen: false)
+            .read(onboardingProvider);
+        skipOnboarding =
+            !_isRegisterMode &&
+            ob.hasCompleted &&
+            ob.ownerEmail != null &&
+            ob.ownerEmail == email.toLowerCase();
+      } catch (_) {}
+      context.go(skipOnboarding ? '/dashboard' : '/onboarding/sex');
     } catch (error) {
       if (!mounted) return;
       setState(() {

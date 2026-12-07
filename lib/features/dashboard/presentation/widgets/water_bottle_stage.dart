@@ -9,10 +9,12 @@ class WaterBottleStage extends StatefulWidget {
     super.key,
     required this.bottleAssetPath,
     this.onBottleTap,
+    this.fillRatio,
   });
 
   final String bottleAssetPath;
   final VoidCallback? onBottleTap;
+  final double? fillRatio;
 
   @override
   State<WaterBottleStage> createState() => _WaterBottleStageState();
@@ -43,8 +45,10 @@ class _WaterBottleStageState extends State<WaterBottleStage>
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
-        // Align waterline seamlessly around ~66% of the stage height.
-        final waterSurfaceY = h * 0.66;
+        // Align waterline dynamically with live bottle fill ratio (or default ~66%).
+        final ratio = widget.fillRatio?.clamp(0.0, 1.0);
+        final waterSurfaceY =
+            ratio != null ? h * (0.76 - 0.18 * ratio) : h * 0.66;
         final bottleHeight = (h * 0.78).clamp(120.0, 380.0);
         final bottleBottom = h * 0.14;
 

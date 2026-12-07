@@ -13,6 +13,7 @@ import 'package:my_flutter_app/features/onboarding/presentation/sex_screen.dart'
 import 'package:my_flutter_app/features/onboarding/presentation/target_weight_screen.dart';
 import 'package:my_flutter_app/features/splash/presentation/splash_screen.dart';
 import 'package:my_flutter_app/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 class _FakeVideoPlayerController extends ValueNotifier<VideoPlayerValue>
@@ -78,6 +79,11 @@ class _FakeAuthService extends AuthService {
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AuthService.resetSessionCacheForTest();
+  });
+
   testWidgets(
     'SplashScreen plays silent video on white without audio UI, then shows white Get Started button with black text',
     (WidgetTester tester) async {

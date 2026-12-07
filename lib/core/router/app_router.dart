@@ -66,9 +66,9 @@ CustomTransitionPage<T> _buildSlideFadeTransition<T>({
   );
 }
 
-/// Central GoRouter configuration for AuraDrop
-final GoRouter appRouter = GoRouter(
-  initialLocation: AppRoute.splash.path,
+/// Builds a configured [GoRouter] starting at [initialLocation].
+GoRouter createAppRouter({String initialLocation = '/'}) => GoRouter(
+  initialLocation: initialLocation,
   debugLogDiagnostics: true,
   routes: <RouteBase>[
     // 1. Splash Screen
@@ -183,3 +183,6 @@ final GoRouter appRouter = GoRouter(
     ),
   ),
 );
+
+/// Default router starting from the Splash screen.
+final GoRouter appRouter = createAppRouter();

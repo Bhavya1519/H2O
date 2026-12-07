@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/data/auth_service.dart';
 import '../../dashboard/data/hydration_service.dart';
 import '../../water_tracker/presentation/water_provider.dart';
 import 'onboarding_provider.dart';
@@ -87,7 +88,7 @@ class TargetWeightScreen extends ConsumerWidget {
         final goalMl = state.recommendedDailyGoalMl;
         HydrationService().setTargetGoal(goalMl);
         ref.read(waterBottleProvider.notifier).setDailyTarget(goalMl);
-        notifier.markCompleted();
+        notifier.markCompleted(ownerEmail: AuthService().savedEmail);
         context.go('/ble-scan');
       },
     );

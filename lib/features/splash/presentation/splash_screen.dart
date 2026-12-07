@@ -287,17 +287,16 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                         child: _GlossyGetStartedButton(
                           key: const ValueKey('get_started_button'),
                           onPressed: () {
-                            final isSignedIn = AuthService().currentUser != null;
-                            if (!isSignedIn) {
-                              context.go('/login');
+                            if (AuthService().hasActiveSession) {
+                              final done = ref
+                                  .read(onboardingProvider)
+                                  .hasCompleted;
+                              context.go(
+                                done ? '/dashboard' : '/onboarding/sex',
+                              );
                               return;
                             }
-                            final done = ref
-                                .read(onboardingProvider)
-                                .hasCompleted;
-                            context.go(
-                              done ? '/ble-scan' : '/onboarding/sex',
-                            );
+                            context.go('/login');
                           },
                         ),
                       ),

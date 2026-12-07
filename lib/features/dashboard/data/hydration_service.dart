@@ -39,7 +39,7 @@ class HydrationService extends ChangeNotifier {
   String _firmwareVersion = 'v2.4.1';
   int _batteryPercent = 92;
   double _waterTempCelsius = 16.5;
-  bool _isConnected = true;
+  bool _isConnected = false;
   int _bottleCapacityMl = 750;
   int _bottleCurrentWaterMl = 550;
 
@@ -166,6 +166,9 @@ class HydrationService extends ChangeNotifier {
     String? homeBottleAsset,
     String? firmware,
     int? capacity,
+    bool? isConnected,
+    int? currentWaterMl,
+    int? currentIntakeMl,
   }) {
     if (battery != null) _batteryPercent = battery;
     if (waterTemp != null) _waterTempCelsius = waterTemp;
@@ -178,6 +181,11 @@ class HydrationService extends ChangeNotifier {
     if (homeBottleAsset != null) _homeBottleAsset = homeBottleAsset;
     if (firmware != null) _firmwareVersion = firmware;
     if (capacity != null) _bottleCapacityMl = capacity;
+    if (isConnected != null) _isConnected = isConnected;
+    if (currentWaterMl != null) _bottleCurrentWaterMl = currentWaterMl;
+    if (currentIntakeMl != null) {
+      _currentIntakeMl = currentIntakeMl.clamp(0, 6000);
+    }
     notifyListeners();
   }
 

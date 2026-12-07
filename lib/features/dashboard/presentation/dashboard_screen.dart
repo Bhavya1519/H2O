@@ -32,7 +32,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   int _tabIndex = 0;
   bool _showYesterday = false;
 
-  void _logSipFromBottle() {
+  void _logSipFromBottle(WaterBottleState bottleState) {
+    if (bottleState.isLiveBle && bottleState.connectionStatus.isConnected) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Live ESP32 sensor active — weight and sips update automatically.',
+          ),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
     ref.read(waterBottleProvider.notifier).recordManualSip(50);
     _hydrationService.logIntake(50);
   }
@@ -96,12 +108,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         Expanded(
                           child: switch (_tabIndex) {
                             0 => _buildHomeTab(
+                                bottleState: bottleState,
                                 displayedIntake: displayedIntake,
                                 goalMl: targetMl,
                                 progressRatio: progressRatio,
                                 progressPct: progressPct,
                               ),
                             1 => _buildStatsTab(
+                                bottleState: bottleState,
                                 displayedIntake: displayedIntake,
                                 goalMl: targetMl,
                               ),
@@ -130,11 +144,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildHomeTab({
+    required WaterBottleState bottleState,
     required int displayedIntake,
     required int goalMl,
     required double progressRatio,
     required int progressPct,
   }) {
+    final isLiveConnected =
+        bottleState.isLiveBle && bottleState.connectionStatus.isConnected;
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -144,7 +162,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           child: WaterBottleStage(
             key: ValueKey(_hydrationService.homeBottleAsset),
             bottleAssetPath: _hydrationService.homeBottleAsset,
-            onBottleTap: _logSipFromBottle,
+            fillRatio: bottleState.fillRatio,
+            onBottleTap: () => _logSipFromBottle(bottleState),
           ),
         ),
 
@@ -154,7 +173,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           children: [
             const SizedBox(height: 6),
 
-            // Top Brand Bar ("H₂O / Drink Smart. Live Better." + Settings button)
+            // Top Brand Bar ("H₂O / Drink Smart. Live Better." + BLE badge + Settings)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
@@ -184,6 +203,53 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () {
+                      if (isLiveConnected) {
+                        BottleSettingsSheet.show(context, _hydrationService);
+                      } else {
+                        context.go('/ble-scan');
+                      }
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.90),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isLiveConnected
+                                  ? const Color(0xFF10B981)
+                                  : _blueAccent,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isLiveConnected ? 'ESP32 Live' : 'Pair ESP32',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: _navyDark,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   _FrostedCircleIconButton(
@@ -305,6 +371,70 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Live Load-Cell Reading Pill (shows real-time bottle volume/grams)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              child: GestureDetector(
+                onTap: () {
+                  if (bottleState.connectionStatus.isConnected) {
+                    BottleSettingsSheet.show(context, _hydrationService);
+                  } else {
+                    context.go('/ble-scan');
+                  }
+                },
+                child: _FrostedGlassCard(
+                  borderRadius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.sensors_rounded,
+                        size: 18,
+                        color: isLiveConnected
+                            ? const Color(0xFF059669)
+                            : _blueAccent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isLiveConnected
+                              ? (bottleState.hasLiveReading
+                                  ? 'Live Load Cell'
+                                  : 'Waiting for Load Cell...')
+                              : 'In Bottle (Load Cell)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: _navySubtle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _HomeBatteryBadge(
+                        batteryPercent: bottleState.batteryPercent,
+                        isLive: isLiveConnected,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '${bottleState.currentVolumeMl} ml • ${bottleState.fillPercentage}%',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: _navyDark,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -478,6 +608,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildStatsTab({
+    required WaterBottleState bottleState,
     required int displayedIntake,
     required int goalMl,
   }) {
@@ -496,7 +627,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          '${_hydrationService.connectedDeviceName} telemetry summary',
+          '${bottleState.connectedDeviceName ?? _hydrationService.connectedDeviceName} telemetry summary',
           style: const TextStyle(fontSize: 13, color: _navySubtle),
         ),
         const SizedBox(height: 18),
@@ -562,6 +693,70 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 14),
+        _FrostedGlassCard(
+          borderRadius: 20,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'LIVE LOAD-CELL SENSOR',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                      color: _navySubtle,
+                    ),
+                  ),
+                  Text(
+                    bottleState.formattedLastReadingTime,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: _blueAccent,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _MetricItem(
+                      label: 'In Bottle',
+                      value: '${bottleState.currentVolumeMl} ml',
+                    ),
+                  ),
+                  Expanded(
+                    child: _MetricItem(
+                      label: 'Fill',
+                      value: '${bottleState.fillPercentage}%',
+                    ),
+                  ),
+                  Expanded(
+                    child: _MetricItem(
+                      label: 'Last Sip',
+                      value: '${bottleState.lastSipAmount} ml',
+                    ),
+                  ),
+                  Expanded(
+                    child: _MetricItem(
+                      label: 'Battery',
+                      value: (bottleState.isLiveBle &&
+                              bottleState.connectionStatus.isConnected)
+                          ? '${bottleState.batteryPercent}%'
+                          : '--%',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
         HourlyIntakeChart(history: _hydrationService.hourlyHistory),
@@ -670,12 +865,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required OnboardingState onboardingState,
     required int goalMl,
   }) {
-    final user = AuthService().currentUser;
+    final auth = AuthService();
+    final savedName = auth.savedDisplayName;
     final displayName =
-        (user?.displayName != null && user!.displayName!.trim().isNotEmpty)
-            ? user.displayName!
+        (savedName != null && savedName.trim().isNotEmpty)
+            ? savedName
             : 'H2O Member';
-    final email = user?.email ?? 'Signed in locally';
+    final email = auth.savedEmail ?? 'Signed in locally';
 
     const finishOptions = [
       (
@@ -877,6 +1073,59 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _HomeBatteryBadge extends StatelessWidget {
+  const _HomeBatteryBadge({
+    required this.batteryPercent,
+    required this.isLive,
+  });
+
+  final int batteryPercent;
+  final bool isLive;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = batteryPercent.clamp(0, 100);
+    final Color tone;
+    final IconData icon;
+    if (!isLive) {
+      tone = const Color(0xFF64748B);
+      icon = Icons.battery_unknown_rounded;
+    } else if (pct >= 50) {
+      tone = const Color(0xFF059669);
+      icon = pct >= 85 ? Icons.battery_full_rounded : Icons.battery_5_bar_rounded;
+    } else if (pct >= 20) {
+      tone = const Color(0xFFD97706);
+      icon = Icons.battery_3_bar_rounded;
+    } else {
+      tone = const Color(0xFFE11D48);
+      icon = Icons.battery_alert_rounded;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: tone),
+          const SizedBox(width: 3),
+          Text(
+            isLive ? '$pct%' : '--%',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: tone,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

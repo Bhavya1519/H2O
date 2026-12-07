@@ -98,6 +98,64 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(WaterBottleStage), findsOneWidget);
   });
+
+  testWidgets(
+      'DashboardScreen displays live load-cell reading, BLE badge, and live telemetry sheet',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          waterBottleProvider.overrideWith(
+            () => _FakeWaterBottleNotifier(
+              WaterBottleState(
+                connectionStatus: BottleConnectionStatus.connected,
+                currentVolumeMl: 420,
+                totalCapacityMl: 1000,
+                batteryPercent: 87,
+                lastSipAmount: 30,
+                todayTotalConsumedMl: 250,
+                dailyTargetMl: 2000,
+                isLiveBle: true,
+                hasLiveReading: true,
+                connectedDeviceName: 'H2O-Bottle',
+                lastReadingTimestamp: DateTime.now(),
+                packetCount: 4,
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const DashboardScreen(),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('ESP32 Live'), findsOneWidget);
+    expect(find.text('Live Load Cell'), findsOneWidget);
+    expect(find.text('87%'), findsOneWidget);
+    expect(find.text('420 ml • 42%'), findsOneWidget);
+
+    // Open Hardware Telemetry bottom sheet and verify live readout
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('LIVE BLE'), findsOneWidget);
+    expect(find.text('420'), findsOneWidget);
+    expect(find.text('ml / g'), findsOneWidget);
+    expect(find.text('42% full • 4 pkts'), findsOneWidget);
+  });
 }
 
 class _FakeWaterBottleNotifier extends WaterBottleNotifier {

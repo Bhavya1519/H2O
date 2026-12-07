@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// User sex selection captured at the start of onboarding.
 enum OnboardingSex {
@@ -21,7 +22,17 @@ class OnboardingState {
     this.targetWeightKg = 80.0,
     this.useLbs = false,
     this.hasCompleted = false,
+    this.ownerEmail,
   });
+
+  static const String _sexKey = 'h2o_ob_sex';
+  static const String _heightKey = 'h2o_ob_height_cm';
+  static const String _useFeetKey = 'h2o_ob_use_feet';
+  static const String _weightKey = 'h2o_ob_weight_kg';
+  static const String _targetWeightKey = 'h2o_ob_target_kg';
+  static const String _useLbsKey = 'h2o_ob_use_lbs';
+  static const String _completedKey = 'h2o_ob_completed';
+  static const String _ownerEmailKey = 'h2o_ob_owner_email';
 
   final OnboardingSex sex;
   final double heightCm;
@@ -30,6 +41,49 @@ class OnboardingState {
   final double targetWeightKg;
   final bool useLbs;
   final bool hasCompleted;
+  final String? ownerEmail;
+
+  /// Loads previously saved onboarding metrics & completion flag from disk.
+  static Future<OnboardingState> loadFromPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final sexIdx = prefs.getInt(_sexKey);
+      final sex = (sexIdx != null &&
+              sexIdx >= 0 &&
+              sexIdx < OnboardingSex.values.length)
+          ? OnboardingSex.values[sexIdx]
+          : OnboardingSex.female;
+      return OnboardingState(
+        sex: sex,
+        heightCm: prefs.getDouble(_heightKey) ?? 157.5,
+        useFeet: prefs.getBool(_useFeetKey) ?? true,
+        currentWeightKg: prefs.getDouble(_weightKey) ?? 60.0,
+        targetWeightKg: prefs.getDouble(_targetWeightKey) ?? 80.0,
+        useLbs: prefs.getBool(_useLbsKey) ?? false,
+        hasCompleted: prefs.getBool(_completedKey) ?? false,
+        ownerEmail: prefs.getString(_ownerEmailKey),
+      );
+    } catch (_) {
+      return const OnboardingState();
+    }
+  }
+
+  /// Persists this onboarding snapshot to [SharedPreferences].
+  Future<void> saveToPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_sexKey, sex.index);
+      await prefs.setDouble(_heightKey, heightCm);
+      await prefs.setBool(_useFeetKey, useFeet);
+      await prefs.setDouble(_weightKey, currentWeightKg);
+      await prefs.setDouble(_targetWeightKey, targetWeightKg);
+      await prefs.setBool(_useLbsKey, useLbs);
+      await prefs.setBool(_completedKey, hasCompleted);
+      if (ownerEmail != null && ownerEmail!.isNotEmpty) {
+        await prefs.setString(_ownerEmailKey, ownerEmail!);
+      }
+    } catch (_) {}
+  }
 
   /// Recommended daily hydration target in mL (~35 mL per kg).
   int get recommendedDailyGoalMl =>
@@ -55,6 +109,7 @@ class OnboardingState {
     double? targetWeightKg,
     bool? useLbs,
     bool? hasCompleted,
+    String? ownerEmail,
   }) {
     return OnboardingState(
       sex: sex ?? this.sex,
@@ -64,13 +119,18 @@ class OnboardingState {
       targetWeightKg: targetWeightKg ?? this.targetWeightKg,
       useLbs: useLbs ?? this.useLbs,
       hasCompleted: hasCompleted ?? this.hasCompleted,
+      ownerEmail: ownerEmail ?? this.ownerEmail,
     );
   }
 }
 
 class OnboardingNotifier extends Notifier<OnboardingState> {
+  OnboardingNotifier([this._initialState]);
+
+  final OnboardingState? _initialState;
+
   @override
-  OnboardingState build() => const OnboardingState();
+  OnboardingState build() => _initialState ?? const OnboardingState();
 
   void setSex(OnboardingSex sex) {
     state = state.copyWith(sex: sex);
@@ -96,8 +156,12 @@ class OnboardingNotifier extends Notifier<OnboardingState> {
     state = state.copyWith(useLbs: useLbs);
   }
 
-  void markCompleted() {
-    state = state.copyWith(hasCompleted: true);
+  void markCompleted({String? ownerEmail}) {
+    state = state.copyWith(
+      hasCompleted: true,
+      ownerEmail: ownerEmail?.trim().toLowerCase(),
+    );
+    state.saveToPrefs();
   }
 }
 

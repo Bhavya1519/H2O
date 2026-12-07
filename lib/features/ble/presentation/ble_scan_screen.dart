@@ -4,9 +4,26 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../dashboard/data/hydration_service.dart';
+import '../../water_tracker/presentation/water_provider.dart';
+
+/// Resolved BLE GATT characteristics for reading live load-cell weight and sending scale commands.
+class ResolvedBottleGatt {
+  final BluetoothCharacteristic telemetry;
+  final BluetoothCharacteristic? command;
+  final BluetoothCharacteristic? intake;
+  final bool isFloat32Weight;
+
+  const ResolvedBottleGatt({
+    required this.telemetry,
+    this.command,
+    this.intake,
+    this.isFloat32Weight = false,
+  });
+}
 
 /// Connection state machine for BLE scan and pairing.
 enum BleConnectionStatus {
@@ -49,6 +66,73 @@ class DiscoveredBottle {
 class BleScanScreen extends StatefulWidget {
   const BleScanScreen({super.key});
 
+  /// Matches either the `H20Hardware` (`0x180D`/`0x2A37`/`0xFF01`) or
+  /// `H2O_Smart_Bottle` (`0xFF10`/`0xFF11`/`0xFF12`/`0xFF13`) GATT profiles.
+  static ResolvedBottleGatt? resolveGattCharacteristics(
+    List<BluetoothService> services,
+  ) {
+    BluetoothService? findService(Guid uuid) {
+      for (final svc in services) {
+        if (svc.uuid == uuid) return svc;
+      }
+      return null;
+    }
+
+    BluetoothCharacteristic? findChar(BluetoothService svc, Guid uuid) {
+      for (final chr in svc.characteristics) {
+        if (chr.uuid == uuid) return chr;
+      }
+      return null;
+    }
+
+    final scaleSvc = findService(BottleBleUuids.scaleService);
+    if (scaleSvc != null) {
+      var telem = findChar(scaleSvc, BottleBleUuids.scaleTelemetryChar);
+      telem ??= scaleSvc.characteristics.cast<BluetoothCharacteristic?>().firstWhere(
+            (c) => c != null && (c.properties.notify || c.properties.read),
+            orElse: () => null,
+          );
+      if (telem != null) {
+        return ResolvedBottleGatt(
+          telemetry: telem,
+          command: findChar(scaleSvc, BottleBleUuids.scaleCommandChar),
+          isFloat32Weight: false,
+        );
+      }
+    }
+
+    final smartSvc = findService(BottleBleUuids.smartBottleService);
+    if (smartSvc != null) {
+      final weightChr = findChar(smartSvc, BottleBleUuids.smartBottleWeightChar);
+      if (weightChr != null) {
+        return ResolvedBottleGatt(
+          telemetry: weightChr,
+          command: findChar(smartSvc, BottleBleUuids.smartBottleCommandChar),
+          intake: findChar(smartSvc, BottleBleUuids.smartBottleIntakeChar),
+          isFloat32Weight: true,
+        );
+      }
+    }
+
+    final genericGap = Guid('00001800-0000-1000-8000-00805f9b34fb');
+    final genericGatt = Guid('00001801-0000-1000-8000-00805f9b34fb');
+    for (final svc in services) {
+      if (svc.uuid == genericGap || svc.uuid == genericGatt) continue;
+      for (final chr in svc.characteristics) {
+        if (chr.properties.notify) {
+          return ResolvedBottleGatt(telemetry: chr);
+        }
+      }
+      for (final chr in svc.characteristics) {
+        if (chr.properties.read) {
+          return ResolvedBottleGatt(telemetry: chr);
+        }
+      }
+    }
+
+    return null;
+  }
+
   @override
   State<BleScanScreen> createState() => _BleScanScreenState();
 }
@@ -61,8 +145,8 @@ class _BleScanScreenState extends State<BleScanScreen>
   static const Color _blueStart = Color(0xFF2E78FA);
   static const Color _blueEnd = Color(0xFF1D5CE6);
 
-  static final Guid _hydrationServiceUuid =
-      Guid('0000180d-0000-1000-8000-00805f9b34fb');
+  static final Guid _hydrationServiceUuid = BottleBleUuids.scaleService;
+  static final Guid _smartBottleServiceUuid = BottleBleUuids.smartBottleService;
 
   static const List<DiscoveredBottle> _demoBottles = [
     DiscoveredBottle(
@@ -117,10 +201,20 @@ class _BleScanScreenState extends State<BleScanScreen>
   bool _isBluetoothOn = true;
   bool _bleScanActive = false;
   bool _showOpenCapPreview = false;
+  bool _hasAutoFocusedLiveDevice = false;
   int _selectedIndex = 0;
   String? _statusError;
 
   final Map<String, DiscoveredBottle> _discoveredDevices = {};
+
+  List<DiscoveredBottle> get _orderedBottles {
+    final live = _discoveredDevices.values
+        .where((b) => b.isLiveBle)
+        .toList()
+      ..sort((a, b) => b.rssi.compareTo(a.rssi));
+    final demo = _discoveredDevices.values.where((b) => !b.isLiveBle);
+    return [...live, ...demo];
+  }
 
   @override
   void initState() {
@@ -154,6 +248,37 @@ class _BleScanScreenState extends State<BleScanScreen>
     FlutterBluePlus.stopScan().catchError((_) {});
   }
 
+  Future<void> _refreshScan() async {
+    _stopBleScanQuietly();
+    await FlutterBluePlus.stopScan().catchError((_) {});
+    _bleScanActive = false;
+    await _initBluetoothAndScan();
+  }
+
+  Future<void> _startBleScan() async {
+    if (_bleScanActive) return;
+    try {
+      _bleScanActive = true;
+      await FlutterBluePlus.startScan(
+        timeout: const Duration(seconds: 25),
+        androidUsesFineLocation: false,
+      );
+    } catch (err) {
+      _bleScanActive = false;
+      if (!mounted) return;
+      final msg = err.toString();
+      if (msg.contains('Location services') ||
+          msg.contains('Permission') ||
+          msg.contains('turned on')) {
+        setState(() {
+          _statusError = msg.replaceFirst('FlutterBluePlusException: ', '');
+        });
+      }
+    } finally {
+      _bleScanActive = false;
+    }
+  }
+
   Future<void> _initBluetoothAndScan() async {
     if (kIsWeb) return;
     try {
@@ -164,13 +289,25 @@ class _BleScanScreenState extends State<BleScanScreen>
 
       await _adapterSubscription?.cancel();
       await _scanSubscription?.cancel();
+      _statusError = null;
 
       _adapterSubscription = FlutterBluePlus.adapterState.listen(
         (state) {
           if (!mounted) return;
+          final isOn = state == BluetoothAdapterState.on;
+          final turnedOnNow = !_isBluetoothOn && isOn;
           setState(() {
-            _isBluetoothOn = state == BluetoothAdapterState.on;
+            _isBluetoothOn = isOn;
+            if (!isOn && state != BluetoothAdapterState.unknown) {
+              _statusError =
+                  'Bluetooth is turned off. Enable Bluetooth to detect your ESP32.';
+            } else if (isOn) {
+              _statusError = null;
+            }
           });
+          if (turnedOnNow && _status == BleConnectionStatus.scanning) {
+            _startBleScan();
+          }
         },
         onError: (_) {},
       );
@@ -178,6 +315,7 @@ class _BleScanScreenState extends State<BleScanScreen>
       _scanSubscription = FlutterBluePlus.scanResults.listen(
         (results) {
           if (!mounted) return;
+          bool addedLive = false;
           for (final r in results) {
             final deviceName = r.device.platformName.isNotEmpty
                 ? r.device.platformName
@@ -187,43 +325,59 @@ class _BleScanScreenState extends State<BleScanScreen>
             final matchesName = upper.contains('H2O') ||
                 upper.contains('BOTTLE') ||
                 upper.contains('AURA') ||
-                upper.contains('HYDRATE');
+                upper.contains('HYDRATE') ||
+                upper.contains('SCALE');
             final matchesUuid = r.advertisementData.serviceUuids
-                .contains(_hydrationServiceUuid);
+                    .contains(_hydrationServiceUuid) ||
+                r.advertisementData.serviceUuids
+                    .contains(_smartBottleServiceUuid);
 
             if (matchesName || matchesUuid) {
               final id = r.device.remoteId.str;
               final shortId = id.substring(0, math.min(8, id.length));
+              final wasPresent = _discoveredDevices.containsKey(id);
+              if (!wasPresent) addedLive = true;
               setState(() {
                 _discoveredDevices[id] = DiscoveredBottle(
                   id: id,
                   name: deviceName.isNotEmpty
                       ? deviceName
                       : 'H2O Smart Bottle ($shortId)',
-                  model: 'Nearby Bluetooth Bottle',
+                  model: 'Live ESP32 Load-Cell Bottle',
                   rssi: r.rssi,
-                  batteryPercent: 85,
-                  assetPath: 'assets/images/bottle_pearl_gold.png',
-                  openCapAssetPath: 'assets/images/bottle_pearl_open.png',
+                  batteryPercent: 100,
+                  assetPath: 'assets/images/bottle_sky_alpine.png',
+                  homeAssetPath: 'assets/images/home_bottle_sky_alpine.png',
+                  swatchColor: const Color(0xFF0EA5E9),
                   device: r.device,
                   isLiveBle: true,
                 );
               });
             }
           }
+
+          if (addedLive &&
+              !_hasAutoFocusedLiveDevice &&
+              _status == BleConnectionStatus.scanning &&
+              _pageController.hasClients) {
+            _hasAutoFocusedLiveDevice = true;
+            _selectPage(0);
+          }
         },
         onError: (_) {},
       );
 
-      _bleScanActive = true;
-      await FlutterBluePlus.startScan(
-        timeout: const Duration(seconds: 25),
-        androidUsesFineLocation: true,
-      ).catchError((_) {
-        _bleScanActive = false;
-      });
+      await _startBleScan();
     } catch (_) {
       _bleScanActive = false;
+    }
+  }
+
+  ProviderContainer? _tryProviderContainer() {
+    try {
+      return ProviderScope.containerOf(context, listen: false);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -239,10 +393,31 @@ class _BleScanScreenState extends State<BleScanScreen>
 
     try {
       if (bottle.isLiveBle && bottle.device != null) {
-        await bottle.device!.connect(
+        final dev = bottle.device!;
+        await dev.connect(
           license: License.nonprofit,
-          timeout: const Duration(seconds: 4),
+          timeout: const Duration(seconds: 12),
         );
+
+        final services = await dev.discoverServices();
+        final gatt = BleScanScreen.resolveGattCharacteristics(services);
+        if (gatt == null) {
+          await dev.disconnect().catchError((_) {});
+          throw StateError(
+            'Connected to ${bottle.name}, but no smart bottle weight service was found.',
+          );
+        }
+
+        final container = _tryProviderContainer();
+        if (container != null) {
+          await container.read(waterBottleProvider.notifier).attachCharacteristic(
+                gatt.telemetry,
+                commandCharacteristic: gatt.command,
+                intakeCharacteristic: gatt.intake,
+                deviceName: bottle.name,
+                isFloat32Weight: gatt.isFloat32Weight,
+              );
+        }
       } else {
         await Future.delayed(const Duration(milliseconds: 1100));
       }
@@ -256,7 +431,8 @@ class _BleScanScreenState extends State<BleScanScreen>
       HydrationService().updateTelemetry(
         deviceName: bottle.name,
         battery: bottle.batteryPercent,
-        capacity: 750,
+        capacity: bottle.isLiveBle ? null : 750,
+        isConnected: true,
         homeBottleAsset: bottle.homeAssetPath,
       );
 
@@ -265,12 +441,15 @@ class _BleScanScreenState extends State<BleScanScreen>
       if (mounted) {
         context.go('/dashboard');
       }
-    } catch (_) {
+    } catch (err) {
       if (!mounted) return;
+      final errorMsg = err is StateError
+          ? err.message
+          : 'Connection timed out. Ensure ESP32 is powered on and nearby.';
       setState(() {
         _status = BleConnectionStatus.scanning;
         _showOpenCapPreview = false;
-        _statusError = 'Connection timed out. Please move closer and try again.';
+        _statusError = errorMsg;
       });
     }
   }
@@ -286,7 +465,7 @@ class _BleScanScreenState extends State<BleScanScreen>
 
   @override
   Widget build(BuildContext context) {
-    final bottles = _discoveredDevices.values.toList();
+    final bottles = _orderedBottles;
     final safeIndex = _selectedIndex.clamp(0, bottles.length - 1);
     final selectedBottle = bottles[safeIndex];
 
@@ -333,7 +512,7 @@ class _BleScanScreenState extends State<BleScanScreen>
                             showActiveDot: _isBluetoothOn &&
                                 _status == BleConnectionStatus.scanning,
                             onTap: _status == BleConnectionStatus.scanning
-                                ? _initBluetoothAndScan
+                                ? _refreshScan
                                 : null,
                           ),
                         ),
@@ -349,6 +528,31 @@ class _BleScanScreenState extends State<BleScanScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
                     children: [
+                      if (selectedBottle.isLiveBle) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Text(
+                            'LIVE BLE DETECTED • ${selectedBottle.rssi} dBm',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.6,
+                              color: Color(0xFF047857),
+                            ),
+                          ),
+                        ),
+                      ],
                       Text(
                         selectedBottle.model,
                         textAlign: TextAlign.center,
