@@ -38,6 +38,7 @@ class HydrationService extends ChangeNotifier {
   String _homeBottleAsset = 'assets/images/home_bottle_sky_alpine.png';
   String _firmwareVersion = 'v2.4.1';
   int _batteryPercent = 92;
+  bool _isBatteryCharging = false;
   double _waterTempCelsius = 16.5;
   bool _isConnected = false;
   int _bottleCapacityMl = 750;
@@ -47,6 +48,7 @@ class HydrationService extends ChangeNotifier {
   String get homeBottleAsset => _homeBottleAsset;
   String get firmwareVersion => _firmwareVersion;
   int get batteryPercent => _batteryPercent;
+  bool get isBatteryCharging => _isBatteryCharging;
   double get waterTempCelsius => _waterTempCelsius;
   bool get isConnected => _isConnected;
   int get bottleCapacityMl => _bottleCapacityMl;
@@ -161,6 +163,7 @@ class HydrationService extends ChangeNotifier {
   /// Update live telemetry received from bottle BLE GATT characteristics
   void updateTelemetry({
     int? battery,
+    bool? isCharging,
     double? waterTemp,
     String? deviceName,
     String? homeBottleAsset,
@@ -171,6 +174,7 @@ class HydrationService extends ChangeNotifier {
     int? currentIntakeMl,
   }) {
     if (battery != null) _batteryPercent = battery;
+    if (isCharging != null) _isBatteryCharging = isCharging;
     if (waterTemp != null) _waterTempCelsius = waterTemp;
     if (deviceName != null) {
       _connectedDeviceName = deviceName;

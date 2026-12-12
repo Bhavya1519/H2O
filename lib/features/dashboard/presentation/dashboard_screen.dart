@@ -423,6 +423,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       _HomeBatteryBadge(
                         batteryPercent: bottleState.batteryPercent,
                         isLive: isLiveConnected,
+                        isCharging: bottleState.isBatteryCharging,
                       ),
                       const SizedBox(width: 10),
                       Text(
@@ -746,7 +747,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                   Expanded(
                     child: _MetricItem(
-                      label: 'Battery',
+                      label: bottleState.isBatteryCharging ? 'Charging' : 'Battery',
                       value: (bottleState.isLiveBle &&
                               bottleState.connectionStatus.isConnected)
                           ? '${bottleState.batteryPercent}%'
@@ -1081,10 +1082,12 @@ class _HomeBatteryBadge extends StatelessWidget {
   const _HomeBatteryBadge({
     required this.batteryPercent,
     required this.isLive,
+    this.isCharging = false,
   });
 
   final int batteryPercent;
   final bool isLive;
+  final bool isCharging;
 
   @override
   Widget build(BuildContext context) {
@@ -1094,6 +1097,9 @@ class _HomeBatteryBadge extends StatelessWidget {
     if (!isLive) {
       tone = const Color(0xFF64748B);
       icon = Icons.battery_unknown_rounded;
+    } else if (isCharging) {
+      tone = const Color(0xFF0284C7);
+      icon = Icons.battery_charging_full_rounded;
     } else if (pct >= 50) {
       tone = const Color(0xFF059669);
       icon = pct >= 85 ? Icons.battery_full_rounded : Icons.battery_5_bar_rounded;

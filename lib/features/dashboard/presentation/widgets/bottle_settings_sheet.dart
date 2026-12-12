@@ -293,10 +293,27 @@ class BottleSettingsSheet extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       _buildSpecItem(
-                        Icons.battery_charging_full_rounded,
+                        (isLiveConnected
+                                ? bottleState.isBatteryCharging
+                                : service.isBatteryCharging)
+                            ? Icons.battery_charging_full_rounded
+                            : ((isLiveConnected
+                                        ? bottleState.batteryPercent
+                                        : service.batteryPercent) >=
+                                    50
+                                ? Icons.battery_full_rounded
+                                : Icons.battery_3_bar_rounded),
                         '${isLiveConnected ? bottleState.batteryPercent : service.batteryPercent}%',
-                        'Battery',
-                        AppColors.emeraldAccent,
+                        (isLiveConnected
+                                ? bottleState.isBatteryCharging
+                                : service.isBatteryCharging)
+                            ? 'Charging'
+                            : 'Battery',
+                        (isLiveConnected
+                                ? bottleState.isBatteryCharging
+                                : service.isBatteryCharging)
+                            ? AppColors.cyanAccent
+                            : AppColors.emeraldAccent,
                       ),
                       Container(
                         width: 1,

@@ -55,6 +55,9 @@ class WaterBottleState {
   /// Hardware battery percentage remaining (0 to 100).
   final int batteryPercent;
 
+  /// True when the bottle battery is actively charging.
+  final bool isBatteryCharging;
+
   /// Fluid volume (in mL) consumed in the most recently detected sip.
   final int lastSipAmount;
 
@@ -87,6 +90,7 @@ class WaterBottleState {
     this.currentVolumeMl = 1000,
     this.totalCapacityMl = 1000,
     this.batteryPercent = 100,
+    this.isBatteryCharging = false,
     this.lastSipAmount = 0,
     this.todayTotalConsumedMl = 0,
     this.dailyTargetMl = 2500,
@@ -147,6 +151,7 @@ class WaterBottleState {
     int? currentVolumeMl,
     int? totalCapacityMl,
     int? batteryPercent,
+    bool? isBatteryCharging,
     int? lastSipAmount,
     int? todayTotalConsumedMl,
     int? dailyTargetMl,
@@ -162,6 +167,7 @@ class WaterBottleState {
       currentVolumeMl: currentVolumeMl ?? this.currentVolumeMl,
       totalCapacityMl: totalCapacityMl ?? this.totalCapacityMl,
       batteryPercent: batteryPercent ?? this.batteryPercent,
+      isBatteryCharging: isBatteryCharging ?? this.isBatteryCharging,
       lastSipAmount: lastSipAmount ?? this.lastSipAmount,
       todayTotalConsumedMl: todayTotalConsumedMl ?? this.todayTotalConsumedMl,
       dailyTargetMl: dailyTargetMl ?? this.dailyTargetMl,
@@ -183,6 +189,7 @@ class WaterBottleState {
           currentVolumeMl == other.currentVolumeMl &&
           totalCapacityMl == other.totalCapacityMl &&
           batteryPercent == other.batteryPercent &&
+          isBatteryCharging == other.isBatteryCharging &&
           lastSipAmount == other.lastSipAmount &&
           todayTotalConsumedMl == other.todayTotalConsumedMl &&
           dailyTargetMl == other.dailyTargetMl &&
@@ -199,6 +206,7 @@ class WaterBottleState {
         currentVolumeMl,
         totalCapacityMl,
         batteryPercent,
+        isBatteryCharging,
         lastSipAmount,
         todayTotalConsumedMl,
         dailyTargetMl,
@@ -212,7 +220,7 @@ class WaterBottleState {
 
   @override
   String toString() =>
-      'WaterBottleState(status: ${connectionStatus.name}, volume: $currentVolumeMl/$totalCapacityMl mL, battery: $batteryPercent%, lastSip: $lastSipAmount mL, todayTotal: $todayTotalConsumedMl/$dailyTargetMl mL, lastSipTime: $formattedLastSipTime)';
+      'WaterBottleState(status: ${connectionStatus.name}, volume: $currentVolumeMl/$totalCapacityMl mL, battery: $batteryPercent%${isBatteryCharging ? ' (charging)' : ''}, lastSip: $lastSipAmount mL, todayTotal: $todayTotalConsumedMl/$dailyTargetMl mL, lastSipTime: $formattedLastSipTime)';
 }
 
 /// Robust [AsyncNotifier] managing the smart water bottle BLE subscription,
@@ -296,12 +304,38 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     return null;
   }
 
+  /// Decodes optional charging status bit (bit 0) if present in byte 3.
+  static bool? decodeChargingFromBytes(List<int> bytes) {
+    if (bytes.length >= 4) {
+      return (bytes[3] & 0x01) != 0;
+    }
+    return null;
+  }
+
   // === Packet Processing & Sip Detection ===
 
-  void _applyVolumeReading(int newVolume, {int? optionalBattery}) {
+  void _applyVolumeReading(
+    int newVolume, {
+    int? optionalBattery,
+    bool? optionalCharging,
+  }) {
     final current = state.value ?? const WaterBottleState();
     final now = DateTime.now();
     final nextBattery = optionalBattery ?? current.batteryPercent;
+    final bool nextCharging;
+    if (optionalCharging != null) {
+      nextCharging = optionalCharging;
+    } else if (optionalBattery != null && _isBaselineEstablished) {
+      if (nextBattery > current.batteryPercent) {
+        nextCharging = true;
+      } else if (nextBattery < current.batteryPercent) {
+        nextCharging = false;
+      } else {
+        nextCharging = current.isBatteryCharging;
+      }
+    } else {
+      nextCharging = current.isBatteryCharging;
+    }
     final nextCount = current.packetCount + 1;
 
     // Baseline establishment on initial packet
@@ -311,6 +345,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         current.copyWith(
           currentVolumeMl: newVolume,
           batteryPercent: nextBattery,
+          isBatteryCharging: nextCharging,
           hasLiveReading: true,
           lastReadingTimestamp: now,
           packetCount: nextCount,
@@ -319,6 +354,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       HydrationService().updateTelemetry(
         currentWaterMl: newVolume,
         battery: nextBattery,
+        isCharging: nextCharging,
         isConnected: current.connectionStatus.isConnected,
       );
       return;
@@ -342,6 +378,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       current.copyWith(
         currentVolumeMl: newVolume,
         batteryPercent: nextBattery,
+        isBatteryCharging: nextCharging,
         lastSipAmount: nextLastSip,
         todayTotalConsumedMl: nextTodayTotal,
         lastSipTimestamp: nextTimestamp,
@@ -353,6 +390,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     HydrationService().updateTelemetry(
       currentWaterMl: newVolume,
       battery: nextBattery,
+      isCharging: nextCharging,
       currentIntakeMl: nextTodayTotal,
       isConnected: current.connectionStatus.isConnected,
     );
@@ -382,7 +420,12 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     if (bytes.length < 2) return;
     final newVolume = decodeVolumeFromBytes(bytes, endian: endian);
     final optionalBattery = decodeBatteryFromBytes(bytes);
-    _applyVolumeReading(newVolume, optionalBattery: optionalBattery);
+    final optionalCharging = decodeChargingFromBytes(bytes);
+    _applyVolumeReading(
+      newVolume,
+      optionalBattery: optionalBattery,
+      optionalCharging: optionalCharging,
+    );
   }
 
   void _processIntakeBytes(List<int> bytes, {Endian endian = Endian.little}) {
@@ -534,9 +577,10 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       current.copyWith(
         connectionStatus: BottleConnectionStatus.disconnected,
         isLiveBle: false,
+        isBatteryCharging: false,
       ),
     );
-    HydrationService().updateTelemetry(isConnected: false);
+    HydrationService().updateTelemetry(isConnected: false, isCharging: false);
   }
 
   /// Disconnects the currently paired BLE peripheral if active.

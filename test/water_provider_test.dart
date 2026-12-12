@@ -219,6 +219,21 @@ void main() {
       );
     });
 
+    test('decodes optional charging flag from 4th byte', () {
+      expect(
+        WaterBottleNotifier.decodeChargingFromBytes([0xE8, 0x03, 65, 1]),
+        isTrue,
+      );
+      expect(
+        WaterBottleNotifier.decodeChargingFromBytes([0xE8, 0x03, 65, 0]),
+        isFalse,
+      );
+      expect(
+        WaterBottleNotifier.decodeChargingFromBytes([0xE8, 0x03, 65]),
+        isNull,
+      );
+    });
+
     test('throws FormatException if byte array has fewer than 2 bytes', () {
       expect(
         () => WaterBottleNotifier.decodeVolumeFromBytes([0xFF]),
@@ -525,6 +540,43 @@ void main() {
 
       await telem.valueController.close();
       await dev.stateController.close();
+    });
+
+    test('tracks both battery decrease and increase while charging', () {
+      final notifier = container.read(waterBottleProvider.notifier);
+
+      // Baseline discharging at 65%
+      notifier.processIncomingBytes([0x20, 0x03, 65, 0]);
+      var state = container.read(waterBottleProvider).requireValue;
+      expect(state.batteryPercent, 65);
+      expect(state.isBatteryCharging, isFalse);
+
+      // Discharging drop to 62%
+      notifier.processIncomingBytes([0x20, 0x03, 62, 0]);
+      state = container.read(waterBottleProvider).requireValue;
+      expect(state.batteryPercent, 62);
+      expect(state.isBatteryCharging, isFalse);
+      expect(HydrationService().batteryPercent, 62);
+      expect(HydrationService().isBatteryCharging, isFalse);
+
+      // Charger plugged in -> charging flag set & charge increases 62% -> 74% -> 88%
+      notifier.processIncomingBytes([0x20, 0x03, 74, 1]);
+      state = container.read(waterBottleProvider).requireValue;
+      expect(state.batteryPercent, 74);
+      expect(state.isBatteryCharging, isTrue);
+      expect(HydrationService().batteryPercent, 74);
+      expect(HydrationService().isBatteryCharging, isTrue);
+
+      notifier.processIncomingBytes([0x20, 0x03, 88, 1]);
+      state = container.read(waterBottleProvider).requireValue;
+      expect(state.batteryPercent, 88);
+      expect(state.isBatteryCharging, isTrue);
+
+      // Fallback 3-byte trend: drop implies discharging
+      notifier.processIncomingBytes([0x20, 0x03, 86]);
+      state = container.read(waterBottleProvider).requireValue;
+      expect(state.batteryPercent, 86);
+      expect(state.isBatteryCharging, isFalse);
     });
   });
 }
