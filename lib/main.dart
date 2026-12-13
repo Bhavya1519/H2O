@@ -1,10 +1,12 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/mobile_preview_frame.dart';
 import 'features/auth/data/auth_service.dart';
 import 'features/dashboard/data/hydration_service.dart';
 import 'features/onboarding/presentation/onboarding_provider.dart';
@@ -25,9 +27,12 @@ Future<void> main() async {
     waitForFirebaseRestore: true,
   );
   final restoredOnboarding = await OnboardingState.loadFromPrefs();
-  if (restoredOnboarding.hasCompleted) {
-    HydrationService().setTargetGoal(restoredOnboarding.recommendedDailyGoalMl);
-  }
+  await HydrationService().initialize(
+    userEmail: AuthService().savedEmail ?? restoredOnboarding.ownerEmail,
+    fallbackGoalMl: restoredOnboarding.hasCompleted
+        ? restoredOnboarding.recommendedDailyGoalMl
+        : null,
+  );
 
   final initialRoute = switch (sessionStatus) {
     SessionRestoreStatus.authenticated => restoredOnboarding.hasCompleted
@@ -37,11 +42,15 @@ Future<void> main() async {
     SessionRestoreStatus.signedOut => AppRoute.splash.path,
   };
 
+  final rootWidget = H2OApp(
+    initialRoute: initialRoute,
+    initialOnboarding: restoredOnboarding,
+  );
+
   runApp(
-    H2OApp(
-      initialRoute: initialRoute,
-      initialOnboarding: restoredOnboarding,
-    ),
+    (kIsWeb && !kReleaseMode)
+        ? MobilePreviewFrame(child: rootWidget)
+        : rootWidget,
   );
 }
 
@@ -103,7 +112,13 @@ class _H2ORouterAppState extends ConsumerState<_H2ORouterApp>
     if (goal != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        ref.read(waterBottleProvider.notifier).setDailyTarget(goal);
+        final hydration = HydrationService();
+        final resolvedGoal =
+            hydration.isInitialized ? hydration.targetGoalMl : goal;
+        if (!hydration.isInitialized) {
+          hydration.setTargetGoal(goal);
+        }
+        ref.read(waterBottleProvider.notifier).setDailyTarget(resolvedGoal);
       });
     }
   }

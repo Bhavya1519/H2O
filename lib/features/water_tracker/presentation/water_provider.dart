@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../dashboard/data/hydration_service.dart';
 
-/// Known BLE service & characteristic UUIDs across ESP32 H2O firmware variants.
+/// Known BLE service & characteristic UUIDs across ESP32 H2O firmware variants
+/// and standard Bluetooth SIG profiles.
 class BottleBleUuids {
   BottleBleUuids._();
 
@@ -17,6 +18,8 @@ class BottleBleUuids {
       Guid('00002a37-0000-1000-8000-00805f9b34fb');
   static final Guid scaleCommandChar =
       Guid('0000ff01-0000-1000-8000-00805f9b34fb');
+  static final Guid scaleTempChar =
+      Guid('0000ff02-0000-1000-8000-00805f9b34fb');
 
   // H2O_Smart_Bottle GATT profile
   static final Guid smartBottleService =
@@ -27,6 +30,24 @@ class BottleBleUuids {
       Guid('0000ff12-0000-1000-8000-00805f9b34fb');
   static final Guid smartBottleCommandChar =
       Guid('0000ff13-0000-1000-8000-00805f9b34fb');
+  static final Guid smartBottleTempChar =
+      Guid('0000ff14-0000-1000-8000-00805f9b34fb');
+
+  // Standard Bluetooth SIG services
+  static final Guid batteryService =
+      Guid('0000180f-0000-1000-8000-00805f9b34fb');
+  static final Guid batteryLevelChar =
+      Guid('00002a19-0000-1000-8000-00805f9b34fb');
+
+  static final Guid deviceInfoService =
+      Guid('0000180a-0000-1000-8000-00805f9b34fb');
+  static final Guid firmwareRevisionChar =
+      Guid('00002a26-0000-1000-8000-00805f9b34fb');
+
+  static final Guid environmentalSensingService =
+      Guid('0000181a-0000-1000-8000-00805f9b34fb');
+  static final Guid temperatureChar =
+      Guid('00002a6e-0000-1000-8000-00805f9b34fb');
 }
 
 /// Connection status enum for the IoT smart water bottle.
@@ -54,6 +75,18 @@ class WaterBottleState {
 
   /// Hardware battery percentage remaining (0 to 100).
   final int batteryPercent;
+
+  /// True only once real battery telemetry has arrived over BLE.
+  final bool hasBatteryReading;
+
+  /// Live water temperature in °C from BLE, or `null` if unavailable.
+  final double? waterTempCelsius;
+
+  /// Firmware revision read from BLE Device Information Service, or `null`.
+  final String? firmwareVersion;
+
+  /// Live RSSI signal strength in dBm, or `null` if unavailable.
+  final int? rssi;
 
   /// Fluid volume (in mL) consumed in the most recently detected sip.
   final int lastSipAmount;
@@ -87,6 +120,10 @@ class WaterBottleState {
     this.currentVolumeMl = 1000,
     this.totalCapacityMl = 1000,
     this.batteryPercent = 100,
+    this.hasBatteryReading = false,
+    this.waterTempCelsius,
+    this.firmwareVersion,
+    this.rssi,
     this.lastSipAmount = 0,
     this.todayTotalConsumedMl = 0,
     this.dailyTargetMl = 2500,
@@ -97,6 +134,9 @@ class WaterBottleState {
     this.connectedDeviceName,
     this.packetCount = 0,
   });
+
+  /// True only when an actual BLE connection is active.
+  bool get isBleConnected => isLiveBle && connectionStatus.isConnected;
 
   /// Percentage of total capacity filled with water (0.0 to 1.0).
   double get fillRatio => totalCapacityMl > 0
@@ -117,8 +157,11 @@ class WaterBottleState {
 
   /// Human-friendly relative timestamp for the latest sensor reading.
   String get formattedLastReadingTime {
+    if (!isBleConnected) {
+      return 'BLE not connected';
+    }
     if (!hasLiveReading || lastReadingTimestamp == null) {
-      return isLiveBle ? 'Waiting for load cell...' : 'Demo mode';
+      return 'Waiting for load cell...';
     }
     final diff = DateTime.now().difference(lastReadingTimestamp!);
     if (diff.inSeconds < 5) return 'Live now';
@@ -147,6 +190,13 @@ class WaterBottleState {
     int? currentVolumeMl,
     int? totalCapacityMl,
     int? batteryPercent,
+    bool? hasBatteryReading,
+    double? waterTempCelsius,
+    bool clearWaterTemp = false,
+    String? firmwareVersion,
+    bool clearFirmware = false,
+    int? rssi,
+    bool clearRssi = false,
     int? lastSipAmount,
     int? todayTotalConsumedMl,
     int? dailyTargetMl,
@@ -154,7 +204,9 @@ class WaterBottleState {
     bool? isLiveBle,
     bool? hasLiveReading,
     DateTime? lastReadingTimestamp,
+    bool clearLastReadingTimestamp = false,
     String? connectedDeviceName,
+    bool clearConnectedDeviceName = false,
     int? packetCount,
   }) {
     return WaterBottleState(
@@ -162,14 +214,24 @@ class WaterBottleState {
       currentVolumeMl: currentVolumeMl ?? this.currentVolumeMl,
       totalCapacityMl: totalCapacityMl ?? this.totalCapacityMl,
       batteryPercent: batteryPercent ?? this.batteryPercent,
+      hasBatteryReading: hasBatteryReading ?? this.hasBatteryReading,
+      waterTempCelsius:
+          clearWaterTemp ? null : (waterTempCelsius ?? this.waterTempCelsius),
+      firmwareVersion:
+          clearFirmware ? null : (firmwareVersion ?? this.firmwareVersion),
+      rssi: clearRssi ? null : (rssi ?? this.rssi),
       lastSipAmount: lastSipAmount ?? this.lastSipAmount,
       todayTotalConsumedMl: todayTotalConsumedMl ?? this.todayTotalConsumedMl,
       dailyTargetMl: dailyTargetMl ?? this.dailyTargetMl,
       lastSipTimestamp: lastSipTimestamp ?? this.lastSipTimestamp,
       isLiveBle: isLiveBle ?? this.isLiveBle,
       hasLiveReading: hasLiveReading ?? this.hasLiveReading,
-      lastReadingTimestamp: lastReadingTimestamp ?? this.lastReadingTimestamp,
-      connectedDeviceName: connectedDeviceName ?? this.connectedDeviceName,
+      lastReadingTimestamp: clearLastReadingTimestamp
+          ? null
+          : (lastReadingTimestamp ?? this.lastReadingTimestamp),
+      connectedDeviceName: clearConnectedDeviceName
+          ? null
+          : (connectedDeviceName ?? this.connectedDeviceName),
       packetCount: packetCount ?? this.packetCount,
     );
   }
@@ -183,6 +245,10 @@ class WaterBottleState {
           currentVolumeMl == other.currentVolumeMl &&
           totalCapacityMl == other.totalCapacityMl &&
           batteryPercent == other.batteryPercent &&
+          hasBatteryReading == other.hasBatteryReading &&
+          waterTempCelsius == other.waterTempCelsius &&
+          firmwareVersion == other.firmwareVersion &&
+          rssi == other.rssi &&
           lastSipAmount == other.lastSipAmount &&
           todayTotalConsumedMl == other.todayTotalConsumedMl &&
           dailyTargetMl == other.dailyTargetMl &&
@@ -199,6 +265,10 @@ class WaterBottleState {
         currentVolumeMl,
         totalCapacityMl,
         batteryPercent,
+        hasBatteryReading,
+        waterTempCelsius,
+        firmwareVersion,
+        rssi,
         lastSipAmount,
         todayTotalConsumedMl,
         dailyTargetMl,
@@ -212,7 +282,7 @@ class WaterBottleState {
 
   @override
   String toString() =>
-      'WaterBottleState(status: ${connectionStatus.name}, volume: $currentVolumeMl/$totalCapacityMl mL, battery: $batteryPercent%, lastSip: $lastSipAmount mL, todayTotal: $todayTotalConsumedMl/$dailyTargetMl mL, lastSipTime: $formattedLastSipTime)';
+      'WaterBottleState(status: ${connectionStatus.name}, ble: $isLiveBle, volume: $currentVolumeMl/$totalCapacityMl mL, battery: ${hasBatteryReading ? "$batteryPercent%" : "--"}, temp: ${waterTempCelsius ?? "--"}, lastSip: $lastSipAmount mL, todayTotal: $todayTotalConsumedMl/$dailyTargetMl mL)';
 }
 
 /// Robust [AsyncNotifier] managing the smart water bottle BLE subscription,
@@ -220,6 +290,8 @@ class WaterBottleState {
 class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
   StreamSubscription<List<int>>? _characteristicSubscription;
   StreamSubscription<List<int>>? _intakeSubscription;
+  StreamSubscription<List<int>>? _batterySubscription;
+  StreamSubscription<List<int>>? _tempSubscription;
   StreamSubscription<BluetoothConnectionState>? _deviceStateSubscription;
   BluetoothCharacteristic? _commandCharacteristic;
   BluetoothDevice? _activeDevice;
@@ -230,15 +302,22 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
 
   bool get canSendCommands =>
       _commandCharacteristic != null &&
-      (state.value?.connectionStatus.isConnected ?? false);
+      (state.value?.isBleConnected ?? false);
 
   @override
   FutureOr<WaterBottleState> build() {
-    // Ensure clean teardown when notifier or provider is disposed
     ref.onDispose(() {
       _cleanupSubscriptions();
     });
 
+    final hs = HydrationService();
+    if (hs.isInitialized) {
+      return WaterBottleState(
+        totalCapacityMl: hs.bottleCapacityMl,
+        todayTotalConsumedMl: hs.currentIntakeMl,
+        dailyTargetMl: hs.targetGoalMl,
+      );
+    }
     return const WaterBottleState();
   }
 
@@ -248,6 +327,10 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     _characteristicSubscription = null;
     _intakeSubscription?.cancel();
     _intakeSubscription = null;
+    _batterySubscription?.cancel();
+    _batterySubscription = null;
+    _tempSubscription?.cancel();
+    _tempSubscription = null;
     _deviceStateSubscription?.cancel();
     _deviceStateSubscription = null;
     _commandCharacteristic = null;
@@ -296,12 +379,50 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     return null;
   }
 
+  /// Decodes optional temperature from extended telemetry packet (bytes 3..4 sint16 * 0.1 °C).
+  static double? decodeInlineTempFromBytes(
+    List<int> bytes, {
+    Endian endian = Endian.little,
+  }) {
+    if (bytes.length < 5) return null;
+    final byteData = ByteData.sublistView(Uint8List.fromList(bytes));
+    final raw = byteData.getInt16(3, endian);
+    final celsius = raw / 10.0;
+    if (!celsius.isFinite || celsius < -10.0 || celsius > 100.0) return null;
+    return celsius;
+  }
+
+  /// Decodes a dedicated temperature characteristic (`0x2A6E` sint16 * 0.01 °C,
+  /// or `0xFF02`/`0xFF14` float32 °C).
+  static double? decodeTemperatureCharacteristicBytes(
+    List<int> bytes, {
+    bool isStandardSigTemp = false,
+    Endian endian = Endian.little,
+  }) {
+    if (bytes.length < 2) return null;
+    final byteData = ByteData.sublistView(Uint8List.fromList(bytes));
+    double celsius;
+    if (!isStandardSigTemp && bytes.length >= 4) {
+      celsius = byteData.getFloat32(0, endian);
+    } else {
+      celsius = byteData.getInt16(0, endian) / 100.0;
+    }
+    if (!celsius.isFinite || celsius < -10.0 || celsius > 100.0) return null;
+    return celsius;
+  }
+
   // === Packet Processing & Sip Detection ===
 
-  void _applyVolumeReading(int newVolume, {int? optionalBattery}) {
+  void _applyVolumeReading(
+    int newVolume, {
+    int? optionalBattery,
+    double? optionalTemp,
+  }) {
     final current = state.value ?? const WaterBottleState();
     final now = DateTime.now();
     final nextBattery = optionalBattery ?? current.batteryPercent;
+    final nextHasBattery = optionalBattery != null || current.hasBatteryReading;
+    final nextTemp = optionalTemp ?? current.waterTempCelsius;
     final nextCount = current.packetCount + 1;
 
     // Baseline establishment on initial packet
@@ -311,6 +432,8 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         current.copyWith(
           currentVolumeMl: newVolume,
           batteryPercent: nextBattery,
+          hasBatteryReading: nextHasBattery,
+          waterTempCelsius: nextTemp,
           hasLiveReading: true,
           lastReadingTimestamp: now,
           packetCount: nextCount,
@@ -318,7 +441,8 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       );
       HydrationService().updateTelemetry(
         currentWaterMl: newVolume,
-        battery: nextBattery,
+        battery: optionalBattery ?? (nextHasBattery ? nextBattery : null),
+        waterTemp: nextTemp,
         isConnected: current.connectionStatus.isConnected,
       );
       return;
@@ -328,10 +452,12 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     int nextLastSip = current.lastSipAmount;
     int nextTodayTotal = current.todayTotalConsumedMl;
     DateTime? nextTimestamp = current.lastSipTimestamp;
+    int detectedDrop = 0;
 
     if (newVolume < prevVolume) {
       final drop = prevVolume - newVolume;
       if (drop >= minSipThresholdMl) {
+        detectedDrop = drop;
         nextLastSip = drop;
         nextTodayTotal += drop;
         nextTimestamp = now;
@@ -342,6 +468,8 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       current.copyWith(
         currentVolumeMl: newVolume,
         batteryPercent: nextBattery,
+        hasBatteryReading: nextHasBattery,
+        waterTempCelsius: nextTemp,
         lastSipAmount: nextLastSip,
         todayTotalConsumedMl: nextTodayTotal,
         lastSipTimestamp: nextTimestamp,
@@ -350,23 +478,19 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         packetCount: nextCount,
       ),
     );
+
+    if (detectedDrop > 0) {
+      HydrationService().recordBleSip(detectedDrop, at: now);
+    }
     HydrationService().updateTelemetry(
       currentWaterMl: newVolume,
-      battery: nextBattery,
-      currentIntakeMl: nextTodayTotal,
+      battery: optionalBattery ?? (nextHasBattery ? nextBattery : null),
+      waterTemp: nextTemp,
       isConnected: current.connectionStatus.isConnected,
     );
   }
 
   /// Parses incoming raw bytes, computes volume differences, and detects sips.
-  ///
-  /// Detection rules:
-  /// - The first reading establishes the baseline volume without falsely triggering a sip.
-  /// - If volume drops by >= [minSipThresholdMl] (20 mL), it is identified as a sip:
-  ///   - `lastSipAmount` is updated to the drop amount.
-  ///   - `todayTotalConsumedMl` is incremented by the drop amount.
-  /// - If volume drops by < 20 mL, it is considered sensor noise (volume updates, no sip logged).
-  /// - If volume increases, the bottle was refilled (volume updates, no sip logged).
   void processIncomingBytes(
     List<int> bytes, {
     Endian endian = Endian.little,
@@ -382,7 +506,12 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     if (bytes.length < 2) return;
     final newVolume = decodeVolumeFromBytes(bytes, endian: endian);
     final optionalBattery = decodeBatteryFromBytes(bytes);
-    _applyVolumeReading(newVolume, optionalBattery: optionalBattery);
+    final optionalTemp = decodeInlineTempFromBytes(bytes, endian: endian);
+    _applyVolumeReading(
+      newVolume,
+      optionalBattery: optionalBattery,
+      optionalTemp: optionalTemp,
+    );
   }
 
   void _processIntakeBytes(List<int> bytes, {Endian endian = Endian.little}) {
@@ -402,17 +531,39 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     );
   }
 
+  void _applyBatteryLevel(int level) {
+    final clamped = level.clamp(0, 100);
+    final current = state.value ?? const WaterBottleState();
+    state = AsyncData(
+      current.copyWith(
+        batteryPercent: clamped,
+        hasBatteryReading: true,
+      ),
+    );
+    HydrationService().updateTelemetry(battery: clamped);
+  }
+
+  void _applyWaterTemperature(double celsius) {
+    final current = state.value ?? const WaterBottleState();
+    state = AsyncData(current.copyWith(waterTempCelsius: celsius));
+    HydrationService().updateTelemetry(waterTemp: celsius);
+  }
+
   // === BLE Characteristic Subscription ===
 
   /// Subscribes to the characteristic notification stream from a [BluetoothCharacteristic]
-  /// and automatically manages connection state and lifecycle.
+  /// and optional Battery, Firmware, and Temperature characteristics.
   Future<void> attachCharacteristic(
     BluetoothCharacteristic characteristic, {
     Endian endian = Endian.little,
     bool enableNotifications = true,
     BluetoothCharacteristic? commandCharacteristic,
     BluetoothCharacteristic? intakeCharacteristic,
+    BluetoothCharacteristic? batteryCharacteristic,
+    BluetoothCharacteristic? firmwareCharacteristic,
+    BluetoothCharacteristic? temperatureCharacteristic,
     String? deviceName,
+    int? rssi,
     bool? isFloat32Weight,
   }) async {
     _cleanupSubscriptions();
@@ -432,12 +583,18 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         connectionStatus: BottleConnectionStatus.connected,
         isLiveBle: true,
         hasLiveReading: false,
+        hasBatteryReading: false,
+        clearWaterTemp: true,
+        clearFirmware: true,
+        rssi: rssi,
         connectedDeviceName: resolvedName,
         packetCount: 0,
       ),
     );
     HydrationService().updateTelemetry(
       deviceName: resolvedName,
+      deviceId: characteristic.device.remoteId.str,
+      rssi: rssi,
       isConnected: true,
     );
 
@@ -500,6 +657,72 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         debugPrint('Intake characteristic attach notice: $e');
       }
     }
+
+    if (batteryCharacteristic != null) {
+      try {
+        if (batteryCharacteristic.properties.read) {
+          final b = await batteryCharacteristic.read();
+          if (b.isNotEmpty) _applyBatteryLevel(b.first);
+        }
+        if (enableNotifications && batteryCharacteristic.properties.notify) {
+          await batteryCharacteristic.setNotifyValue(true);
+          _batterySubscription = batteryCharacteristic.onValueReceived.listen(
+            (b) {
+              if (b.isNotEmpty) _applyBatteryLevel(b.first);
+            },
+            onError: (_) {},
+          );
+        }
+      } catch (e) {
+        debugPrint('Battery characteristic notice: $e');
+      }
+    }
+
+    if (firmwareCharacteristic != null && firmwareCharacteristic.properties.read) {
+      try {
+        final fwBytes = await firmwareCharacteristic.read();
+        final fw = utf8.decode(fwBytes, allowMalformed: true).trim();
+        if (fw.isNotEmpty) {
+          final latest = state.value ?? const WaterBottleState();
+          state = AsyncData(latest.copyWith(firmwareVersion: fw));
+          HydrationService().updateTelemetry(firmware: fw);
+        }
+      } catch (e) {
+        debugPrint('Firmware characteristic notice: $e');
+      }
+    }
+
+    if (temperatureCharacteristic != null) {
+      final isSigTemp =
+          temperatureCharacteristic.uuid == BottleBleUuids.temperatureChar;
+      try {
+        if (temperatureCharacteristic.properties.read) {
+          final tBytes = await temperatureCharacteristic.read();
+          final temp = decodeTemperatureCharacteristicBytes(
+            tBytes,
+            isStandardSigTemp: isSigTemp,
+            endian: endian,
+          );
+          if (temp != null) _applyWaterTemperature(temp);
+        }
+        if (enableNotifications && temperatureCharacteristic.properties.notify) {
+          await temperatureCharacteristic.setNotifyValue(true);
+          _tempSubscription = temperatureCharacteristic.onValueReceived.listen(
+            (tBytes) {
+              final temp = decodeTemperatureCharacteristicBytes(
+                tBytes,
+                isStandardSigTemp: isSigTemp,
+                endian: endian,
+              );
+              if (temp != null) _applyWaterTemperature(temp);
+            },
+            onError: (_) {},
+          );
+        }
+      } catch (e) {
+        debugPrint('Temperature characteristic notice: $e');
+      }
+    }
   }
 
   /// Subscribes directly to any byte stream (ideal for testing, mocks, or simulated hardware).
@@ -525,7 +748,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     );
   }
 
-  /// Detaches the current characteristic and sets connectionStatus to disconnected.
+  /// Detaches the current characteristic and clears live BLE telemetry.
   Future<void> detachCharacteristic() async {
     _cleanupSubscriptions();
 
@@ -534,9 +757,17 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       current.copyWith(
         connectionStatus: BottleConnectionStatus.disconnected,
         isLiveBle: false,
+        hasLiveReading: false,
+        hasBatteryReading: false,
+        clearWaterTemp: true,
+        clearFirmware: true,
+        clearRssi: true,
+        clearLastReadingTimestamp: true,
+        clearConnectedDeviceName: true,
+        packetCount: 0,
       ),
     );
-    HydrationService().updateTelemetry(isConnected: false);
+    HydrationService().clearLiveBleTelemetry();
   }
 
   /// Disconnects the currently paired BLE peripheral if active.
@@ -554,7 +785,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
 
   Future<bool> _writeScaleCommand(String asciiCmd, {List<int>? smartCmd}) async {
     final cmdChar = _commandCharacteristic;
-    if (cmdChar == null || !(state.value?.connectionStatus.isConnected ?? false)) {
+    if (cmdChar == null || !(state.value?.isBleConnected ?? false)) {
       return false;
     }
     try {
@@ -596,11 +827,19 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     final ok = await _writeScaleCommand('m $capacityMl');
     final current = state.value ?? const WaterBottleState();
     state = AsyncData(current.copyWith(totalCapacityMl: capacityMl));
-    HydrationService().updateTelemetry(capacity: capacityMl);
+    HydrationService().setBottleCapacity(capacityMl);
     return ok;
   }
 
-  // === Manual & Mock State Mutators ===
+  /// Triggers an LED glow reminder pulse on the bottle if connected.
+  Future<bool> sendReminderGlow() =>
+      _writeScaleCommand('g', smartCmd: const [0x03]);
+
+  /// Syncs the reminder cadence in minutes to bottle firmware if connected.
+  Future<bool> syncReminderInterval(int minutes) =>
+      _writeScaleCommand('r $minutes');
+
+  // === Manual & Sync Mutators ===
 
   /// Sets the state to scanning.
   void setScanning() {
@@ -617,20 +856,24 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       current.copyWith(
         connectionStatus: BottleConnectionStatus.connected,
         batteryPercent: battery ?? current.batteryPercent,
+        hasBatteryReading: battery != null || current.hasBatteryReading,
         currentVolumeMl: currentVolume ?? current.currentVolumeMl,
       ),
     );
   }
 
-  /// Manually simulates or records a consumed sip.
+  /// Manually records a consumed sip (keeps live BLE load-cell volume intact when live BLE is active).
   void recordManualSip(int amountMl) {
     if (amountMl <= 0) return;
     final current = state.value ?? const WaterBottleState();
-    final newVolume = (current.currentVolumeMl - amountMl).clamp(0, current.totalCapacityMl);
+    final nextVolume = current.isBleConnected
+        ? current.currentVolumeMl
+        : (current.currentVolumeMl - amountMl)
+            .clamp(0, current.totalCapacityMl);
 
     state = AsyncData(
       current.copyWith(
-        currentVolumeMl: newVolume,
+        currentVolumeMl: nextVolume,
         lastSipAmount: amountMl,
         todayTotalConsumedMl: current.todayTotalConsumedMl + amountMl,
         lastSipTimestamp: DateTime.now(),
@@ -638,7 +881,18 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     );
   }
 
-  /// Refills the water bottle to maximum capacity.
+  /// Subtracts a removed sip entry from today's total without mutating BLE hardware reading.
+  void removeLoggedIntake(int amountMl) {
+    if (amountMl <= 0) return;
+    final current = state.value ?? const WaterBottleState();
+    final nextTotal =
+        (current.todayTotalConsumedMl - amountMl).clamp(0, 10000);
+    state = AsyncData(
+      current.copyWith(todayTotalConsumedMl: nextTotal),
+    );
+  }
+
+  /// Refills the water bottle to maximum capacity (local tracking).
   void refillBottle([int? capacityMl]) {
     final current = state.value ?? const WaterBottleState();
     final cap = capacityMl ?? current.totalCapacityMl;
@@ -662,7 +916,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
   void setDailyTarget(int targetMl) {
     final current = state.value ?? const WaterBottleState();
     state = AsyncData(
-      current.copyWith(dailyTargetMl: targetMl.clamp(1000, 5000)),
+      current.copyWith(dailyTargetMl: targetMl.clamp(1000, 6000)),
     );
   }
 }

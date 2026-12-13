@@ -2,15 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_flutter_app/core/theme/app_theme.dart';
+import 'package:my_flutter_app/features/auth/data/auth_service.dart';
 import 'package:my_flutter_app/features/dashboard/data/hydration_service.dart';
 import 'package:my_flutter_app/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:my_flutter_app/features/dashboard/presentation/widgets/ios27_liquid_nav_bar.dart';
-import 'package:my_flutter_app/features/dashboard/presentation/widgets/water_bottle_stage.dart';
+import 'package:my_flutter_app/features/dashboard/presentation/widgets/wavy_hydration_blob.dart';
 import 'package:my_flutter_app/features/water_tracker/presentation/water_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AuthService.resetSessionCacheForTest();
+    HydrationService().resetForTest();
+  });
+
   testWidgets(
-      'DashboardScreen displays selected paired bottle in water stage, minimal goal UI, and iOS 27 nav bar',
+      'DashboardScreen matches Apple Health iOS 27 UI with honest BLE-not-connected state, registration email in Profile, and no UV-C',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(430, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -19,10 +27,13 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    HydrationService().updateTelemetry(
-      deviceName: 'H2O Pearl Gold 750ml',
-      homeBottleAsset: 'assets/images/home_bottle_pearl_gold.png',
+    await AuthService().markSessionActive(
+      email: 'viswas@h2o.app',
+      displayName: 'Viswas C Patil',
     );
+    await HydrationService().initialize(userEmail: 'viswas@h2o.app');
+    HydrationService().setTargetGoal(2500);
+    HydrationService().logIntake(1350);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -30,13 +41,10 @@ void main() {
           waterBottleProvider.overrideWith(
             () => _FakeWaterBottleNotifier(
               const WaterBottleState(
-                connectionStatus: BottleConnectionStatus.connected,
-                currentVolumeMl: 550,
-                totalCapacityMl: 750,
-                batteryPercent: 94,
-                lastSipAmount: 50,
-                todayTotalConsumedMl: 1450,
+                connectionStatus: BottleConnectionStatus.disconnected,
+                todayTotalConsumedMl: 1350,
                 dailyTargetMl: 2500,
+                totalCapacityMl: 750,
               ),
             ),
           ),
@@ -51,56 +59,53 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 1. Minimal header + summary pill
-    expect(find.text('H\u2082O'), findsOneWidget);
-    expect(find.text('Drink Smart. Live Better.'), findsOneWidget);
-    expect(find.text('1450'), findsOneWidget);
-    expect(find.text('of 2500 ml \u2022 58%'), findsOneWidget);
-    expect(find.text('Today'), findsOneWidget);
+    // 1. Wavy blob hero gauge + In Bottle + Battery + Bluetooth cards
+    expect(find.byType(WavyHydrationBlob), findsOneWidget);
+    expect(find.text('1350'), findsOneWidget);
+    expect(find.text('ml today'), findsOneWidget);
+    expect(find.text('In Bottle'), findsOneWidget);
+    expect(find.text('--'), findsOneWidget);
+    expect(find.text(' /750 ml'), findsOneWidget);
+    expect(find.text('Bottle Battery'), findsOneWidget);
+    expect(find.text('--%'), findsOneWidget);
+    expect(find.text('Bluetooth'), findsOneWidget);
+    expect(find.text('Not Connected'), findsOneWidget);
+    expect(find.text('BLE not connected'), findsNWidgets(2));
+    expect(find.textContaining('UV-C'), findsNothing);
 
-    // 2. Center WaterBottleStage displays user's selected high-res bottle
-    final stageFinder = find.byType(WaterBottleStage);
-    expect(stageFinder, findsOneWidget);
-    final stageWidget = tester.widget<WaterBottleStage>(stageFinder);
-    expect(
-      stageWidget.bottleAssetPath,
-      'assets/images/home_bottle_pearl_gold.png',
-    );
+    // 2. Quick-log sheet adds 250 ml dynamically
+    await tester.tap(find.byIcon(Icons.info_outline_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Quick Log Intake'), findsOneWidget);
 
-    // 3. Today's Goal + tip strip (unwanted dashboard clutter removed)
-    expect(find.text("Today's Goal"), findsOneWidget);
-    expect(find.text('2500'), findsOneWidget);
-    expect(find.text('58%'), findsOneWidget);
-    expect(find.text("Great! Keep going, you're on track!"), findsOneWidget);
-    expect(find.text('+150'), findsNothing);
-    expect(find.text('+250'), findsNothing);
-    expect(find.text('+500'), findsNothing);
+    await tester.tap(find.text('+250'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('1600'), findsOneWidget);
 
-    // 4. iOS 27 Liquid Glass Bottom Navigation switches across all 4 tabs
+    // 3. 3-tab Pill Navigation Bar switches to Sharing & Profile
     expect(find.byType(Ios27LiquidNavBar), findsOneWidget);
-    await tester.tap(find.text('Stats'));
+    await tester.tap(find.text('Sharing'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Hydration Stats'), findsOneWidget);
-
-    await tester.tap(find.text('Reminders'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Smart Reminders'), findsOneWidget);
+    expect(find.text('Share Bottle'), findsOneWidget);
+    expect(find.text('Leaderboard'), findsOneWidget);
+    expect(find.text('1600 ml'), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Profile & Bottle'), findsOneWidget);
-
-    await tester.tap(find.text('Home'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(WaterBottleStage), findsOneWidget);
+    expect(find.text('Viswas C Patil'), findsOneWidget);
+    expect(find.text('viswas@h2o.app'), findsOneWidget);
+    expect(find.text('Plan My Water Intake'), findsOneWidget);
+    expect(find.text('Recalibrate Empty Sensor'), findsOneWidget);
+    expect(find.text('Firmware Updates'), findsOneWidget);
+    expect(find.textContaining('UV-C'), findsNothing);
   });
 
   testWidgets(
-      'DashboardScreen displays live load-cell reading, BLE badge, and live telemetry sheet',
+      'DashboardScreen displays live BLE bottle volume, battery, and Connected status',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(430, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -116,12 +121,14 @@ void main() {
             () => _FakeWaterBottleNotifier(
               WaterBottleState(
                 connectionStatus: BottleConnectionStatus.connected,
-                currentVolumeMl: 420,
-                totalCapacityMl: 1000,
-                batteryPercent: 87,
+                currentVolumeMl: 480,
+                totalCapacityMl: 750,
+                batteryPercent: 84,
+                hasBatteryReading: true,
+                firmwareVersion: 'v2.5.0',
                 lastSipAmount: 30,
-                todayTotalConsumedMl: 250,
-                dailyTargetMl: 2000,
+                todayTotalConsumedMl: 1350,
+                dailyTargetMl: 2500,
                 isLiveBle: true,
                 hasLiveReading: true,
                 connectedDeviceName: 'H2O-Bottle',
@@ -141,20 +148,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('ESP32 Live'), findsOneWidget);
-    expect(find.text('Live Load Cell'), findsOneWidget);
-    expect(find.text('87%'), findsOneWidget);
-    expect(find.text('420 ml • 42%'), findsOneWidget);
-
-    // Open Hardware Telemetry bottom sheet and verify live readout
-    await tester.tap(find.byIcon(Icons.settings_outlined));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(find.text('LIVE BLE'), findsOneWidget);
-    expect(find.text('420'), findsOneWidget);
-    expect(find.text('ml / g'), findsOneWidget);
-    expect(find.text('42% full • 4 pkts'), findsOneWidget);
+    expect(find.text('480'), findsOneWidget);
+    expect(find.text(' /750 ml'), findsOneWidget);
+    expect(find.text('84%'), findsOneWidget);
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.text('Live bottle sync'), findsOneWidget);
   });
 }
 

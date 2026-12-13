@@ -401,12 +401,14 @@ void main() {
   );
 
   testWidgets(
-    'BleScanScreen shows Pairing Device UI with H2O bottles and connects to selected bottle',
+    'BleScanScreen shows honest BLE status without fake connection and allows Continue without BLE',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(430, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+
+      HydrationService().resetForTest();
 
       final router = GoRouter(
         initialLocation: '/ble-scan',
@@ -431,32 +433,35 @@ void main() {
       );
       addTearDown(router.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        ProviderScope(child: MaterialApp.router(routerConfig: router)),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
       expect(find.text('Pairing Device'), findsOneWidget);
-      expect(find.text('Smart Hydration Bottle'), findsOneWidget);
       expect(find.text('H2O Pearl Gold 750ml'), findsOneWidget);
-      expect(find.text('Pair Device'), findsOneWidget);
-      expect(find.text('Connect'), findsOneWidget);
+      expect(find.text('Continue without BLE'), findsOneWidget);
 
-      // Swipe horizontally to the Sky Alpine H2O bottle
+      // Swipe horizontally to Sky Alpine edition visual preview
       await tester.fling(find.byType(PageView), const Offset(-320, 0), 800);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text('H2O Sky Alpine 750ml'), findsOneWidget);
 
-      // Tap Connect and allow pairing handshake + navigation to complete
-      await tester.tap(find.text('Connect'));
+      // Continue without BLE routes to dashboard without faking a BLE connection
+      await tester.tap(find.text('Continue without BLE'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 1200));
-      await tester.pump(const Duration(milliseconds: 450));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text('Dashboard'), findsOneWidget);
-      expect(HydrationService().connectedDeviceName, 'H2O Sky Alpine 750ml');
+      expect(HydrationService().isConnected, isFalse);
+      expect(HydrationService().connectedDeviceName, isNull);
+      expect(
+        HydrationService().homeBottleAsset,
+        'assets/images/home_bottle_sky_alpine.png',
+      );
     },
   );
 }

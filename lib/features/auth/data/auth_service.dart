@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Result of checking stored session validity at app launch or resume.
@@ -26,11 +27,24 @@ class AuthService {
   static const String _sessionEmailKey = 'h2o_session_email';
   static const String _sessionNameKey = 'h2o_session_name';
   static const String _lastActiveMsKey = 'h2o_last_active_ms';
+  static const String _profileNamePrefix = 'h2o_profile_name_';
+
+  /// Emits whenever active session profile fields (name, email, sign-out) change.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static bool _cachedSessionActive = false;
   static bool _expiredNoticePending = false;
   static String? _cachedEmail;
   static String? _cachedDisplayName;
+
+  static String? _nonEmpty(String? value) {
+    if (value == null) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static String _profileNameKeyForEmail(String email) =>
+      '$_profileNamePrefix${email.trim().toLowerCase()}';
 
   final FirebaseAuth? _overrideAuth;
   final Future<SharedPreferences> Function() _prefsProvider;
@@ -50,11 +64,13 @@ class AuthService {
   bool get hasActiveSession =>
       _cachedSessionActive || (_auth?.currentUser != null && !_expiredNoticePending);
 
-  /// Cached user email for offline/startup display.
-  String? get savedEmail => currentUser?.email ?? _cachedEmail;
+  /// Cached user email for offline/startup and profile display.
+  String? get savedEmail =>
+      _nonEmpty(currentUser?.email) ?? _nonEmpty(_cachedEmail);
 
-  /// Cached user display name for offline/startup display.
-  String? get savedDisplayName => currentUser?.displayName ?? _cachedDisplayName;
+  /// Cached user display name for offline/startup and profile display.
+  String? get savedDisplayName =>
+      _nonEmpty(currentUser?.displayName) ?? _nonEmpty(_cachedDisplayName);
 
   /// Returns true once if the user was signed out due to >30 days of inactivity.
   static bool consumeExpiredNotice() {
@@ -69,6 +85,7 @@ class AuthService {
     _expiredNoticePending = false;
     _cachedEmail = null;
     _cachedDisplayName = null;
+    revision.value++;
   }
 
   Future<SharedPreferences?> _safePrefs() async {
@@ -98,15 +115,20 @@ class AuthService {
     final firebaseUser = auth?.currentUser;
     final storedActive = prefs?.getBool(_sessionActiveKey) ?? false;
     final lastActiveMs = prefs?.getInt(_lastActiveMsKey);
-    _cachedEmail = firebaseUser?.email ?? prefs?.getString(_sessionEmailKey);
-    _cachedDisplayName =
-        firebaseUser?.displayName ?? prefs?.getString(_sessionNameKey);
+    _cachedEmail = _nonEmpty(firebaseUser?.email) ??
+        _nonEmpty(prefs?.getString(_sessionEmailKey));
+    final emailScopedName = _cachedEmail != null
+        ? _nonEmpty(prefs?.getString(_profileNameKeyForEmail(_cachedEmail!)))
+        : null;
+    _cachedDisplayName = _nonEmpty(firebaseUser?.displayName) ??
+        _nonEmpty(prefs?.getString(_sessionNameKey)) ??
+        emailScopedName;
 
     // Preserve users who were already logged in with Firebase before session tracking existed.
     if (firebaseUser != null && !storedActive && lastActiveMs == null) {
       await markSessionActive(
-        email: firebaseUser.email,
-        displayName: firebaseUser.displayName,
+        email: _cachedEmail,
+        displayName: _cachedDisplayName,
       );
       return SessionRestoreStatus.authenticated;
     }
@@ -143,14 +165,19 @@ class AuthService {
   Future<void> markSessionActive({String? email, String? displayName}) async {
     _cachedSessionActive = true;
     _expiredNoticePending = false;
-    if (email != null && email.trim().isNotEmpty) {
-      _cachedEmail = email.trim();
+    final cleanEmail = _nonEmpty(email);
+    final cleanName = _nonEmpty(displayName);
+    if (cleanEmail != null) {
+      _cachedEmail = cleanEmail;
     }
-    if (displayName != null && displayName.trim().isNotEmpty) {
-      _cachedDisplayName = displayName.trim();
+    if (cleanName != null) {
+      _cachedDisplayName = cleanName;
     }
     final prefs = await _safePrefs();
-    if (prefs == null) return;
+    if (prefs == null) {
+      revision.value++;
+      return;
+    }
     await prefs.setBool(_sessionActiveKey, true);
     await prefs.setInt(_lastActiveMsKey, _clock().millisecondsSinceEpoch);
     if (_cachedEmail != null) {
@@ -158,7 +185,26 @@ class AuthService {
     }
     if (_cachedDisplayName != null) {
       await prefs.setString(_sessionNameKey, _cachedDisplayName!);
+      if (_cachedEmail != null) {
+        await prefs.setString(
+          _profileNameKeyForEmail(_cachedEmail!),
+          _cachedDisplayName!,
+        );
+      }
     }
+    revision.value++;
+  }
+
+  /// Updates the user's full name on Firebase Auth and local session storage.
+  Future<void> updateDisplayName(String fullName) async {
+    final trimmed = _nonEmpty(fullName);
+    if (trimmed == null) return;
+    final user = _auth?.currentUser;
+    if (user != null) {
+      await user.updateDisplayName(trimmed);
+      await user.reload();
+    }
+    await markSessionActive(email: savedEmail, displayName: trimmed);
   }
 
   /// Updates the last-active timestamp when an active session is used.
@@ -173,11 +219,13 @@ class AuthService {
     _cachedSessionActive = false;
     _cachedEmail = null;
     _cachedDisplayName = null;
-    if (prefs == null) return;
-    await prefs.remove(_sessionActiveKey);
-    await prefs.remove(_lastActiveMsKey);
-    await prefs.remove(_sessionEmailKey);
-    await prefs.remove(_sessionNameKey);
+    if (prefs != null) {
+      await prefs.remove(_sessionActiveKey);
+      await prefs.remove(_lastActiveMsKey);
+      await prefs.remove(_sessionEmailKey);
+      await prefs.remove(_sessionNameKey);
+    }
+    revision.value++;
   }
 
   /// Signs an existing user in with email and password.
@@ -186,13 +234,20 @@ class AuthService {
     required String password,
   }) async {
     final auth = _requireAuth();
+    final trimmedEmail = email.trim();
     final credential = await auth.signInWithEmailAndPassword(
-      email: email.trim(),
+      email: trimmedEmail,
       password: password,
     );
+    final prefs = await _safePrefs();
+    final effectiveEmail =
+        _nonEmpty(credential.user?.email) ?? _nonEmpty(trimmedEmail);
+    final storedName = effectiveEmail != null
+        ? _nonEmpty(prefs?.getString(_profileNameKeyForEmail(effectiveEmail)))
+        : null;
     await markSessionActive(
-      email: credential.user?.email ?? email,
-      displayName: credential.user?.displayName,
+      email: effectiveEmail,
+      displayName: _nonEmpty(credential.user?.displayName) ?? storedName,
     );
     return credential;
   }
@@ -204,8 +259,9 @@ class AuthService {
     required String password,
   }) async {
     final auth = _requireAuth();
+    final trimmedEmail = email.trim();
     final credential = await auth.createUserWithEmailAndPassword(
-      email: email.trim(),
+      email: trimmedEmail,
       password: password,
     );
 
@@ -214,11 +270,15 @@ class AuthService {
       await credential.user!.updateDisplayName(trimmedName);
       await credential.user!.reload();
     }
+    final refreshedUser = auth.currentUser;
     await markSessionActive(
-      email: credential.user?.email ?? email,
+      email: _nonEmpty(refreshedUser?.email) ??
+          _nonEmpty(credential.user?.email) ??
+          trimmedEmail,
       displayName: trimmedName.isNotEmpty
           ? trimmedName
-          : credential.user?.displayName,
+          : (_nonEmpty(refreshedUser?.displayName) ??
+              _nonEmpty(credential.user?.displayName)),
     );
     return credential;
   }

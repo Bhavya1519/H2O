@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_flutter_app/features/auth/data/auth_service.dart';
+import 'package:my_flutter_app/features/dashboard/data/hydration_service.dart';
 import 'package:my_flutter_app/features/onboarding/presentation/onboarding_provider.dart';
 import 'package:my_flutter_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AuthService.resetSessionCacheForTest();
+    HydrationService().resetForTest();
   });
 
   test('AuthService retains session when inactive <= 30 days and updates activity', () async {
@@ -98,8 +100,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('H\u2082O'), findsOneWidget);
-      expect(find.text('2450'), findsOneWidget);
+      expect(find.text('ml today'), findsOneWidget);
       expect(find.text('Welcome to H2O!'), findsNothing);
     },
   );

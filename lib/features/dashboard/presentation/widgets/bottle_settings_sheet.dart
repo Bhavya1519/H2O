@@ -6,7 +6,7 @@ import '../../../water_tracker/presentation/water_provider.dart';
 import '../../data/hydration_service.dart';
 
 /// Modal bottom sheet displaying H2O IoT bottle hardware diagnostics, live load-cell
-/// readings, calibration controls, UV-C cleaning, and settings.
+/// readings, calibration controls, capacity configuration, and reminder cadence.
 class BottleSettingsSheet extends ConsumerWidget {
   final HydrationService service;
 
@@ -37,7 +37,7 @@ class BottleSettingsSheet extends ConsumerWidget {
         content: Text(
           ok
               ? successMessage
-              : 'Could not send command. Check ESP32 BLE connection.',
+              : 'BLE is not connected or firmware did not accept the command.',
         ),
         duration: const Duration(seconds: 2),
       ),
@@ -107,12 +107,17 @@ class BottleSettingsSheet extends ConsumerWidget {
     final bottleState =
         ref.watch(waterBottleProvider).value ?? const WaterBottleState();
     final notifier = ref.read(waterBottleProvider.notifier);
-    final isLiveConnected =
-        bottleState.isLiveBle && bottleState.connectionStatus.isConnected;
-    final isAnyConnected = isLiveConnected || service.isConnected;
-    final statusLabel = isLiveConnected
-        ? 'LIVE BLE'
-        : (service.isConnected ? 'CONNECTED' : 'DISCONNECTED');
+    final isBleConnected = bottleState.isBleConnected;
+    final statusLabel = isBleConnected ? 'LIVE BLE' : 'BLE NOT CONNECTED';
+    final deviceTitle = isBleConnected
+        ? (bottleState.connectedDeviceName ?? 'Smart Bottle')
+        : 'BLE Not Connected';
+    final firmwareText = isBleConnected
+        ? (bottleState.firmwareVersion ?? service.firmwareVersion ?? '--')
+        : '--';
+    final batteryText = (isBleConnected && bottleState.hasBatteryReading)
+        ? '${bottleState.batteryPercent}%'
+        : '--';
 
     return ListenableBuilder(
       listenable: service,
@@ -176,8 +181,7 @@ class BottleSettingsSheet extends ConsumerWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            bottleState.connectedDeviceName ??
-                                service.connectedDeviceName,
+                            deviceTitle,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.headlineSmall,
                           ),
@@ -191,12 +195,12 @@ class BottleSettingsSheet extends ConsumerWidget {
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: isAnyConnected
+                        color: isBleConnected
                             ? AppColors.emeraldAccent.withValues(alpha: 0.15)
                             : AppColors.roseError.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: isAnyConnected
+                          color: isBleConnected
                               ? AppColors.emeraldAccent.withValues(alpha: 0.4)
                               : AppColors.roseError.withValues(alpha: 0.4),
                         ),
@@ -204,7 +208,7 @@ class BottleSettingsSheet extends ConsumerWidget {
                       child: Text(
                         statusLabel,
                         style: AppTypography.labelSmall.copyWith(
-                          color: isAnyConnected
+                          color: isBleConnected
                               ? AppColors.emeraldAccent
                               : AppColors.roseError,
                           fontWeight: FontWeight.w700,
@@ -239,9 +243,9 @@ class BottleSettingsSheet extends ConsumerWidget {
                               bottleState.formattedLastReadingTime,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.labelSmall.copyWith(
-                                color: isLiveConnected
+                                color: isBleConnected
                                     ? AppColors.emeraldAccent
-                                    : AppColors.textMuted,
+                                    : AppColors.roseError,
                               ),
                             ),
                           ),
@@ -253,7 +257,9 @@ class BottleSettingsSheet extends ConsumerWidget {
                         textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
-                            '${bottleState.currentVolumeMl}',
+                            isBleConnected && bottleState.hasLiveReading
+                                ? '${bottleState.currentVolumeMl}'
+                                : '--',
                             style: AppTypography.displaySmall.copyWith(
                               fontWeight: FontWeight.w800,
                               color: AppColors.textPrimary,
@@ -270,7 +276,11 @@ class BottleSettingsSheet extends ConsumerWidget {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${bottleState.fillPercentage}% full • ${bottleState.packetCount} pkts',
+                              isBleConnected
+                                  ? (bottleState.hasLiveReading
+                                      ? '${bottleState.fillPercentage}% full \u2022 ${bottleState.packetCount} pkts'
+                                      : 'Waiting for telemetry...')
+                                  : 'Connect BLE to stream load cell',
                               textAlign: TextAlign.right,
                               overflow: TextOverflow.ellipsis,
                               style: AppTypography.bodySmall.copyWith(
@@ -294,7 +304,7 @@ class BottleSettingsSheet extends ConsumerWidget {
                     children: [
                       _buildSpecItem(
                         Icons.battery_charging_full_rounded,
-                        '${isLiveConnected ? bottleState.batteryPercent : service.batteryPercent}%',
+                        batteryText,
                         'Battery',
                         AppColors.emeraldAccent,
                       ),
@@ -305,7 +315,7 @@ class BottleSettingsSheet extends ConsumerWidget {
                       ),
                       _buildSpecItem(
                         Icons.memory_rounded,
-                        service.firmwareVersion,
+                        firmwareText,
                         'Firmware',
                         AppColors.cyanAccent,
                       ),
@@ -316,7 +326,7 @@ class BottleSettingsSheet extends ConsumerWidget {
                       ),
                       _buildSpecItem(
                         Icons.local_drink_rounded,
-                        '${bottleState.totalCapacityMl}ml',
+                        '${bottleState.totalCapacityMl} ml',
                         'Capacity',
                         AppColors.azureAccent,
                       ),
@@ -324,15 +334,45 @@ class BottleSettingsSheet extends ConsumerWidget {
                   ),
                 ),
 
-                if (notifier.canSendCommands) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    'LOAD-CELL CALIBRATION & TARE',
-                    style: AppTypography.metricCaption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
+                const SizedBox(height: 16),
+                Text(
+                  'BOTTLE CAPACITY',
+                  style: AppTypography.metricCaption.copyWith(
+                    color: AppColors.textSecondary,
                   ),
-                  const SizedBox(height: 8),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [500, 750, 1000, 1500].map((cap) {
+                    final selected = bottleState.totalCapacityMl == cap;
+                    return ChoiceChip(
+                      label: Text('$cap ml'),
+                      selected: selected,
+                      onSelected: (_) async {
+                        if (notifier.canSendCommands) {
+                          await _runScaleCommand(
+                            context,
+                            () => notifier.setBottleCapacityMl(cap),
+                            'Bottle capacity set to $cap ml.',
+                          );
+                        } else {
+                          await notifier.setBottleCapacityMl(cap);
+                        }
+                      },
+                    );
+                  }).toList(),
+                ),
+
+                const SizedBox(height: 16),
+                Text(
+                  'LOAD-CELL CALIBRATION & TARE',
+                  style: AppTypography.metricCaption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (notifier.canSendCommands)
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -362,99 +402,25 @@ class BottleSettingsSheet extends ConsumerWidget {
                         label: const Text('Calibrate'),
                       ),
                     ],
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.glassBorderSubtle),
+                    ),
+                    child: Text(
+                      isBleConnected
+                          ? 'Connected BLE service does not expose a write command characteristic.'
+                          : 'BLE is not connected. Pair your ESP32 bottle to tare or calibrate the load cell.',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    children: [500, 750, 1000, 1500].map((cap) {
-                      final selected = bottleState.totalCapacityMl == cap;
-                      return ChoiceChip(
-                        label: Text('$cap ml'),
-                        selected: selected,
-                        onSelected: (_) => _runScaleCommand(
-                          context,
-                          () => notifier.setBottleCapacityMl(cap),
-                          'Bottle capacity set to $cap ml.',
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
 
-                const SizedBox(height: 18),
-
-                // UV-C Sterilization Action Card
-                GlassmorphicCard(
-                  padding: const EdgeInsets.all(18),
-                  borderColor:
-                      service.isSterilizing ? const Color(0xFFA855F7) : null,
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: service.isSterilizing
-                              ? const Color(0xFFA855F7).withValues(alpha: 0.2)
-                              : AppColors.surface,
-                        ),
-                        child: Icon(
-                          Icons.cleaning_services_rounded,
-                          color: service.isSterilizing
-                              ? const Color(0xFFA855F7)
-                              : AppColors.skyHighlight,
-                          size: 24,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              service.isSterilizing
-                                  ? 'UV-C Cleanse Running...'
-                                  : 'UV-C Self-Sterilization',
-                              style: AppTypography.titleSmall.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              service.isSterilizing
-                                  ? '${service.sterilizationSecondsRemaining}s remaining • Purifying water'
-                                  : '99.9% germicidal purification cycle',
-                              style: AppTypography.bodySmall.copyWith(
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      ElevatedButton(
-                        onPressed: service.isSterilizing
-                            ? null
-                            : () => service.startUvcSterilization(),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: service.isSterilizing
-                              ? const Color(0xFFA855F7)
-                              : AppColors.cyanAccent,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                        ),
-                        child: Text(
-                          service.isSterilizing ? 'Active' : 'Clean',
-                          style: AppTypography.labelSmall.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 const SizedBox(height: 18),
 
                 // LED Glow Reminder Interval
@@ -474,7 +440,12 @@ class BottleSettingsSheet extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(12),
-                          onTap: () => service.setReminderInterval(interval),
+                          onTap: () {
+                            service.setReminderInterval(interval);
+                            if (notifier.canSendCommands) {
+                              notifier.syncReminderInterval(interval);
+                            }
+                          },
                           child: Container(
                             padding: const EdgeInsets.symmetric(vertical: 10),
                             decoration: BoxDecoration(
@@ -512,7 +483,7 @@ class BottleSettingsSheet extends ConsumerWidget {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: () async {
-                          if (isLiveConnected) {
+                          if (isBleConnected) {
                             await notifier.disconnectDevice();
                           }
                           if (context.mounted) {
@@ -520,8 +491,13 @@ class BottleSettingsSheet extends ConsumerWidget {
                             context.go('/ble-scan');
                           }
                         },
-                        icon: const Icon(Icons.bluetooth_searching_rounded, size: 18),
-                        label: Text(isLiveConnected ? 'Disconnect' : 'Pair ESP32'),
+                        icon: const Icon(
+                          Icons.bluetooth_searching_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          isBleConnected ? 'Disconnect' : 'Pair ESP32',
+                        ),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
@@ -578,4 +554,3 @@ class BottleSettingsSheet extends ConsumerWidget {
     );
   }
 }
-

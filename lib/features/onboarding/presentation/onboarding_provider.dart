@@ -156,6 +156,32 @@ class OnboardingNotifier extends Notifier<OnboardingState> {
     state = state.copyWith(useLbs: useLbs);
   }
 
+  void setOwnerEmail(String? ownerEmail) {
+    final clean = ownerEmail?.trim().toLowerCase();
+    if (clean == null || clean.isEmpty) return;
+    state = state.copyWith(ownerEmail: clean);
+    state.saveToPrefs();
+  }
+
+  void updateProfileMetrics({
+    OnboardingSex? sex,
+    double? heightCm,
+    double? currentWeightKg,
+    double? targetWeightKg,
+    bool? useFeet,
+    bool? useLbs,
+  }) {
+    state = state.copyWith(
+      sex: sex,
+      heightCm: heightCm?.clamp(60.0, 210.0),
+      currentWeightKg: currentWeightKg?.clamp(20.0, 180.0),
+      targetWeightKg: targetWeightKg?.clamp(20.0, 180.0),
+      useFeet: useFeet,
+      useLbs: useLbs,
+    );
+    state.saveToPrefs();
+  }
+
   void markCompleted({String? ownerEmail}) {
     state = state.copyWith(
       hasCompleted: true,

@@ -516,15 +516,48 @@ void main() {
       expect(await notifier.tareScale(), isTrue);
       expect(await notifier.calibrateReferenceWeight(500), isTrue);
       expect(await notifier.setBottleCapacityMl(750), isTrue);
+      expect(await notifier.sendReminderGlow(), isTrue);
       expect(cmd.writtenPayloads.map(String.fromCharCodes).toList(), [
         't',
         'c 500.0',
         'm 750',
+        'g',
       ]);
       expect(container.read(waterBottleProvider).requireValue.totalCapacityMl, 750);
 
+      // Disconnecting clears live BLE telemetry completely
+      await notifier.detachCharacteristic();
+      final afterDisconnect = container.read(waterBottleProvider).requireValue;
+      expect(afterDisconnect.isBleConnected, isFalse);
+      expect(afterDisconnect.connectedDeviceName, isNull);
+      expect(afterDisconnect.hasBatteryReading, isFalse);
+      expect(afterDisconnect.waterTempCelsius, isNull);
+      expect(afterDisconnect.firmwareVersion, isNull);
+      expect(HydrationService().isConnected, isFalse);
+
       await telem.valueController.close();
       await dev.stateController.close();
+    });
+
+    test('decodes BLE temperature characteristics (0x2A6E sint16 and 0xFF14 float32)', () {
+      // 18.45 °C = 1845 -> 0x0735 -> [0x35, 0x07]
+      final sigBytes = ByteData(2)..setInt16(0, 1845, Endian.little);
+      expect(
+        WaterBottleNotifier.decodeTemperatureCharacteristicBytes(
+          sigBytes.buffer.asUint8List(),
+          isStandardSigTemp: true,
+        ),
+        closeTo(18.45, 0.01),
+      );
+
+      final customBytes = ByteData(4)..setFloat32(0, 21.6, Endian.little);
+      expect(
+        WaterBottleNotifier.decodeTemperatureCharacteristicBytes(
+          customBytes.buffer.asUint8List(),
+          isStandardSigTemp: false,
+        ),
+        closeTo(21.6, 0.01),
+      );
     });
   });
 }

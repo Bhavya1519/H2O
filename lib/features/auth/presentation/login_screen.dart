@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../dashboard/data/hydration_service.dart';
 import '../../onboarding/presentation/onboarding_provider.dart';
 import '../data/auth_service.dart';
 
@@ -114,15 +115,25 @@ class _LoginScreenState extends State<LoginScreen>
 
       if (!mounted) return;
       bool skipOnboarding = false;
+      int? onboardingGoal;
       try {
-        final ob = ProviderScope.containerOf(context, listen: false)
-            .read(onboardingProvider);
+        final container = ProviderScope.containerOf(context, listen: false);
+        final ob = container.read(onboardingProvider);
         skipOnboarding =
             !_isRegisterMode &&
             ob.hasCompleted &&
             ob.ownerEmail != null &&
             ob.ownerEmail == email.toLowerCase();
+        if (skipOnboarding) {
+          onboardingGoal = ob.recommendedDailyGoalMl;
+        }
+        container.read(onboardingProvider.notifier).setOwnerEmail(email);
       } catch (_) {}
+      await HydrationService().loadForUser(
+        email,
+        fallbackGoalMl: onboardingGoal,
+      );
+      if (!mounted) return;
       context.go(skipOnboarding ? '/dashboard' : '/onboarding/sex');
     } catch (error) {
       if (!mounted) return;
