@@ -45,16 +45,13 @@
       transition: opacity 0.2s ease-out;
     }
 
-    .boot-drop {
-      width: 68px;
-      height: 68px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, #0284c7, #2563eb);
-      box-shadow: 0 8px 24px rgba(2, 132, 199, 0.25);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-bottom: 22px;
+    .boot-logo {
+      color: #000000;
+      font-size: 48px;
+      font-weight: 900;
+      letter-spacing: -1.5px;
+      line-height: 1;
+      margin-bottom: 18px;
     }
 
     .boot-spinner {
@@ -86,11 +83,7 @@
 </head>
 <body>
   <div id="boot-loader" aria-label="Preparing the app">
-    <div class="boot-drop">
-      <svg width="34" height="34" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
-        <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-      </svg>
-    </div>
+    <div class="boot-logo">H2O</div>
     <div class="boot-spinner"></div>
     <div class="boot-text">Preparing the app...</div>
   </div>
@@ -98,10 +91,7 @@
   <script>
     window.addEventListener('flutter-first-frame', function () {
       var loader = document.getElementById('boot-loader');
-      if (loader) {
-        loader.style.opacity = '0';
-        setTimeout(function () { loader.remove(); }, 220);
-      }
+      if (loader) loader.remove();
     });
   </script>
   <script src="flutter_bootstrap.js" async></script>

@@ -83,8 +83,8 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
 
   void _onTick() {
     if (_isDragging) return;
-    const stiffness = 0.20;
-    const damping = 0.72;
+    const stiffness = 0.11;
+    const damping = 0.80;
     final force = (_targetPos - _currentPos) * stiffness;
     _velocity = (_velocity + force) * damping;
     _currentPos += _velocity;
@@ -258,23 +258,23 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                           colors: _isDragging
                                               ? const [
                                                   Color.fromRGBO(
-                                                      255, 255, 255, 0.88),
+                                                      255, 255, 255, 0.96),
                                                   Color.fromRGBO(
-                                                      206, 228, 255, 0.66),
+                                                      244, 248, 255, 0.86),
                                                 ]
                                               : const [
                                                   Color.fromRGBO(
-                                                      218, 233, 254, 0.74),
+                                                      255, 255, 255, 0.92),
                                                   Color.fromRGBO(
-                                                      194, 218, 253, 0.54),
+                                                      241, 245, 249, 0.78),
                                                 ],
                                         ),
                                         border: Border.all(
                                           color: _isDragging
                                               ? const Color.fromRGBO(
-                                                  255, 255, 255, 0.92)
+                                                  255, 255, 255, 0.98)
                                               : const Color.fromRGBO(
-                                                  191, 219, 254, 0.75),
+                                                  255, 255, 255, 0.90),
                                           width: 0.9,
                                         ),
                                         boxShadow: [

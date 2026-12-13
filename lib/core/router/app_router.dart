@@ -30,8 +30,8 @@ enum AppRoute {
 CustomTransitionPage<T> _buildSlideFadeTransition<T>({
   required Widget child,
   required LocalKey key,
-  Offset beginOffset = const Offset(0.08, 0.0),
-  Duration duration = const Duration(milliseconds: 400),
+  Offset beginOffset = const Offset(0.05, 0.0),
+  Duration duration = const Duration(milliseconds: 140),
 }) {
   return CustomTransitionPage<T>(
     key: key,

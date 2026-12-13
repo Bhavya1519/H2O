@@ -1614,18 +1614,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       physics: const BouncingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(0, 0, 0, 108),
       children: [
-        // Dark-blue-to-white top shade with centered intake readout
+        // 50%-screen dark-blue-to-white top shade with centered intake readout
         Container(
           width: double.infinity,
+          height: (MediaQuery.sizeOf(context).height * 0.50).clamp(280.0, 520.0),
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              stops: [0.0, 0.28, 0.78, 1.0],
+              stops: [0.0, 0.35, 0.80, 1.0],
               colors: [
                 Color(0xFF0F2B63),
-                Color(0xFFDCEAFE),
-                _bgCanvas,
+                Color(0xFF93C5FD),
+                Colors.white,
                 _bgCanvas,
               ],
             ),
@@ -1633,7 +1634,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 6, 18, 22),
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
               child: Column(
                 children: [
                   Row(
@@ -1650,37 +1651,39 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Semantics(
-                    label: '$todayMl ml today',
-                    excludeSemantics: true,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '$todayMl',
-                          style: const TextStyle(
-                            fontSize: 56,
-                            height: 1.0,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -1.5,
-                            color: _inkPrimary,
-                          ),
+                  Expanded(
+                    child: Center(
+                      child: Semantics(
+                        label: '$todayMl ml today',
+                        excludeSemantics: true,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$todayMl',
+                              style: const TextStyle(
+                                fontSize: 60,
+                                height: 1.0,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -1.5,
+                                color: _inkPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'ml today',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                height: 1.05,
+                                fontWeight: FontWeight.w600,
+                                color: _inkMuted,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'ml today',
-                          style: TextStyle(
-                            fontSize: 15,
-                            height: 1.05,
-                            fontWeight: FontWeight.w600,
-                            color: _inkMuted,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 14),
                 ],
               ),
             ),

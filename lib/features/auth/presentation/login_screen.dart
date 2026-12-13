@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -368,18 +370,27 @@ class _LoginScreenState extends State<LoginScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   const SizedBox(height: 6),
-                                  Text(
-                                    _isRegisterMode
-                                        ? 'Create Account!'
-                                        : 'Welcome to H2O!',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: -0.4,
-                                      color: _textDark,
-                                    ),
-                                  ),
+                                  _isRegisterMode
+                                      ? const Text(
+                                          'Create Account',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.4,
+                                            color: _textDark,
+                                          ),
+                                        )
+                                      : const _TypewriterTitle(
+                                          text: 'Welcome to H2O',
+                                          style: TextStyle(
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -0.4,
+                                            color: _textDark,
+                                          ),
+                                          cursorColor: _buttonBlueEnd,
+                                        ),
                                   const SizedBox(height: 8),
                                   Text(
                                     _isRegisterMode
@@ -524,7 +535,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             GestureDetector(
                               onTap: _toggleAuthMode,
                               child: Text(
-                                _isRegisterMode ? 'Login!' : 'Register!',
+                                _isRegisterMode ? 'Login' : 'Register',
                                 style: const TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w800,
@@ -728,6 +739,128 @@ class _BlueGradientButton extends StatelessWidget {
                   color: Colors.white,
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// Typewriter heading that types [text] character by character and keeps a
+/// blinking cursor stopped at the end.
+class _TypewriterTitle extends StatefulWidget {
+  const _TypewriterTitle({
+    required this.text,
+    required this.style,
+    required this.cursorColor,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Color cursorColor;
+
+  @override
+  State<_TypewriterTitle> createState() => _TypewriterTitleState();
+}
+
+class _TypewriterTitleState extends State<_TypewriterTitle> {
+  Timer? _typeTimer;
+  Timer? _blinkTimer;
+  int _charCount = 0;
+  bool _cursorVisible = true;
+  bool _isFinished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTyping();
+  }
+
+  void _startTyping() {
+    _typeTimer?.cancel();
+    _blinkTimer?.cancel();
+    _charCount = 0;
+    _cursorVisible = true;
+    _isFinished = false;
+
+    _typeTimer = Timer.periodic(const Duration(milliseconds: 75), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_charCount < widget.text.length) {
+        setState(() => _charCount++);
+      } else {
+        timer.cancel();
+        _blinkTimer?.cancel();
+        setState(() {
+          _isFinished = true;
+          _cursorVisible = false;
+        });
+      }
+    });
+
+    _blinkTimer = Timer.periodic(const Duration(milliseconds: 520), (timer) {
+      if (!mounted || _isFinished) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _cursorVisible = !_cursorVisible);
+    });
+  }
+
+  @override
+  void dispose() {
+    _typeTimer?.cancel();
+    _blinkTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visibleText = widget.text.substring(0, _charCount);
+    const prefix = 'Welcome to ';
+    final showBoldBrand = visibleText.startsWith(prefix);
+    final brandPart = showBoldBrand ? visibleText.substring(prefix.length) : '';
+
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text.rich(
+            TextSpan(
+              style: widget.style,
+              children: showBoldBrand
+                  ? [
+                      const TextSpan(text: prefix),
+                      TextSpan(
+                        text: brandPart,
+                        style: widget.style.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: Colors.black,
+                        ),
+                      ),
+                    ]
+                  : [TextSpan(text: visibleText)],
+            ),
+            textAlign: TextAlign.center,
+          ),
+          if (!_isFinished) ...[
+            const SizedBox(width: 2),
+            AnimatedOpacity(
+              opacity: _cursorVisible ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 120),
+              child: Container(
+                width: 2.5,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: widget.cursorColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

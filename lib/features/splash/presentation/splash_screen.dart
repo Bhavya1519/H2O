@@ -40,7 +40,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   bool _hasVideoError = false;
 
   late final AnimationController _completionController;
-  late final Animation<double> _shadeOpacity;
   late final Animation<double> _ctaOpacity;
   late final Animation<Offset> _ctaSlide;
 
@@ -50,10 +49,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     _completionController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1150),
-    );
-    _shadeOpacity = CurvedAnimation(
-      parent: _completionController,
-      curve: const Interval(0.0, 0.85, curve: Curves.easeInOutCubic),
     );
     _ctaOpacity = CurvedAnimation(
       parent: _completionController,
@@ -211,8 +206,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     if (controller != null) {
       controller.removeListener(_handleVideoStateChanged);
       if (_ownsController) {
-        controller.dispose().whenComplete(() {
-          onHandleDispose?.call();
+        Future<void>.microtask(() {
+          controller.dispose().whenComplete(() {
+            onHandleDispose?.call();
+          });
         });
       }
     } else {
@@ -247,29 +244,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                     key: ValueKey('preparing_app_done'),
                   ),
           ),
-
-          // Slowly shade down the video once playback completes
-          if (_isVideoCompleted)
-            IgnorePointer(
-              child: FadeTransition(
-                opacity: _shadeOpacity,
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        const Color(0xFF060B18).withValues(alpha: 0.34),
-                        const Color(0xFF070E1F).withValues(alpha: 0.58),
-                        const Color(0xFF050A17).withValues(alpha: 0.86),
-                        const Color(0xFF030712).withValues(alpha: 0.94),
-                      ],
-                      stops: const [0.0, 0.42, 0.74, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-            ),
 
           // Large glossy white Get Started button rises from bottom on completion
           if (_isVideoCompleted)
@@ -358,34 +332,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: AppColors.liquidGradient,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.cyanAccent.withValues(alpha: 0.35),
-                      blurRadius: 32,
-                      spreadRadius: 6,
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.water_drop_rounded,
-                  size: 64,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 28),
               const Text(
                 'H2O',
                 style: TextStyle(
-                  fontSize: 52,
+                  fontSize: 60,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: 2.0,
-                  color: Colors.white,
+                  letterSpacing: -1.5,
+                  color: Colors.black,
                 ),
               ),
               const SizedBox(height: 10),
@@ -393,7 +346,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 'SMART IoT HYDRATION ECOSYSTEM',
                 textAlign: TextAlign.center,
                 style: AppTypography.metricCaption.copyWith(
-                  color: Colors.white.withValues(alpha: 0.85),
+                  color: Colors.black54,
                   letterSpacing: 2.2,
                 ),
               ),
@@ -416,27 +369,16 @@ class _PreparingAppOverlay extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: AppColors.liquidGradient,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.cyanAccent.withValues(alpha: 0.25),
-                    blurRadius: 24,
-                    spreadRadius: 2,
-                  ),
-                ],
-              ),
-              child: const Icon(
-                Icons.water_drop_rounded,
-                color: Colors.white,
-                size: 38,
+            const Text(
+              'H2O',
+              style: TextStyle(
+                fontSize: 48,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -1.2,
+                color: Colors.black,
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             const SizedBox(
               width: 26,
               height: 26,
@@ -476,194 +418,59 @@ class _GlossyGetStartedButton extends StatefulWidget {
 }
 
 class _GlossyGetStartedButtonState extends State<_GlossyGetStartedButton> {
-  static const Color _inkBlack = Color(0xFF09090B);
-
-  bool _isPressed = false;
-  bool _isHovered = false;
-
   @override
   Widget build(BuildContext context) {
-    final scale = _isPressed ? 0.965 : (_isHovered ? 1.015 : 1.0);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: AnimatedScale(
-        scale: scale,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOutCubic,
-        child: Container(
-          width: double.infinity,
-          height: 66,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.36),
-                blurRadius: 28,
-                offset: const Offset(0, 12),
-              ),
-              BoxShadow(
-                color: Colors.white.withValues(
-                  alpha: _isHovered ? 0.36 : 0.22,
-                ),
-                blurRadius: 22,
-                spreadRadius: -2,
-                offset: const Offset(0, 2),
-              ),
-            ],
+    return Container(
+      width: double.infinity,
+      height: 58,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Color(0xFF2E78FA),
+            Color(0xFF1D5CE6),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(999),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x471D5CE6),
+            blurRadius: 16,
+            offset: Offset(0, 6),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: CustomPaint(
-              foregroundPainter: const _GlossyWhiteBorderPainter(),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Crisp glossy white pill body
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.white,
-                          _isPressed
-                              ? const Color(0xFFE9EEF5)
-                              : const Color(0xFFF3F6FA),
-                          Colors.white,
-                        ],
-                        stops: const [0.0, 0.56, 1.0],
-                      ),
-                    ),
-                  ),
-
-                  // Top domed glossy reflection sheen
-                  Positioned(
-                    top: 1.5,
-                    left: 12,
-                    right: 12,
-                    height: 29,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(999),
-                            bottom: Radius.circular(24),
-                          ),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.white,
-                              Colors.white.withValues(alpha: 0.55),
-                              Colors.white.withValues(alpha: 0.0),
-                            ],
-                            stops: const [0.0, 0.45, 1.0],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Subtle bottom glass rim sheen
-                  Positioned(
-                    bottom: 2,
-                    left: 28,
-                    right: 28,
-                    height: 10,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          gradient: LinearGradient(
-                            begin: Alignment.bottomCenter,
-                            end: Alignment.topCenter,
-                            colors: [
-                              Colors.white,
-                              Colors.white.withValues(alpha: 0.0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Interactive tap target & bold black text/icon
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      splashColor: Colors.black.withValues(alpha: 0.08),
-                      highlightColor: Colors.black.withValues(alpha: 0.04),
-                      onHighlightChanged: (highlighted) {
-                        if (_isPressed != highlighted) {
-                          setState(() => _isPressed = highlighted);
-                        }
-                      },
-                      onTap: widget.onPressed,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Get Started',
-                            style: AppTypography.labelLarge.copyWith(
-                              color: _inkBlack,
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          const Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 22,
-                            color: _inkBlack,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+        ],
+      ),
+      child: ElevatedButton(
+        onPressed: widget.onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shape: const StadiumBorder(),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              'Get Started',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.4,
               ),
             ),
-          ),
+            SizedBox(width: 8),
+            Icon(
+              Icons.arrow_forward_rounded,
+              size: 20,
+              color: Colors.white,
+            ),
+          ],
         ),
       ),
     );
   }
-}
-
-class _GlossyWhiteBorderPainter extends CustomPainter {
-  const _GlossyWhiteBorderPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const strokeWidth = 1.5;
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      rect.deflate(strokeWidth / 2),
-      Radius.circular(size.height / 2),
-    );
-
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Colors.white,
-          const Color(0xFFE2E8F0),
-          Colors.white.withValues(alpha: 0.9),
-        ],
-        stops: const [0.0, 0.5, 1.0],
-      ).createShader(rect);
-
-    canvas.drawRRect(rrect, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

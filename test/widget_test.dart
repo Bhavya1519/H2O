@@ -126,7 +126,8 @@ void main() {
       expect(find.text('Preparing the app...'), findsOneWidget);
       expect(find.byIcon(Icons.volume_off_rounded), findsNothing);
       expect(find.byIcon(Icons.volume_up_rounded), findsNothing);
-      expect(find.text('H2O'), findsNothing);
+      expect(find.text('H2O'), findsOneWidget);
+      expect(find.byIcon(Icons.water_drop_rounded), findsNothing);
       expect(find.text('Get Started'), findsNothing);
 
       controller.value = controller.value.copyWith(
@@ -137,6 +138,7 @@ void main() {
 
       expect(find.text('Preparing the app...'), findsNothing);
       expect(find.text('H2O'), findsNothing);
+      expect(find.byIcon(Icons.water_drop_rounded), findsNothing);
       expect(find.text('Get Started'), findsNothing);
 
       controller.value = controller.value.copyWith(
@@ -147,10 +149,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('H2O'), findsNothing);
+      expect(find.byIcon(Icons.water_drop_rounded), findsNothing);
       final buttonFinder = find.text('Get Started');
       expect(buttonFinder, findsOneWidget);
       final labelWidget = tester.widget<Text>(buttonFinder);
-      expect(labelWidget.style?.color, const Color(0xFF09090B));
+      expect(labelWidget.style?.color, Colors.white);
 
       await tester.tap(buttonFinder);
       await tester.pumpAndSettle();
@@ -172,9 +175,9 @@ void main() {
 
     await tester.tap(find.text('Get Started'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1400));
 
-    expect(find.text('Welcome to H2O!'), findsOneWidget);
+    expect(find.text('Welcome to H2O'), findsOneWidget);
     expect(find.text('Keep your hydration data safe'), findsOneWidget);
     expect(find.text('LOGIN'), findsOneWidget);
   });
@@ -257,12 +260,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    await tester.ensureVisible(find.text('Register!'));
-    await tester.tap(find.text('Register!'));
+    await tester.ensureVisible(find.text('Register'));
+    await tester.tap(find.text('Register'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('Create Account!'), findsOneWidget);
+    expect(find.text('Create Account'), findsOneWidget);
     final textFields = find.byType(TextField);
     await tester.enterText(textFields.at(0), 'Alex Rivera');
     await tester.enterText(textFields.at(1), 'alex@h2o.app');
