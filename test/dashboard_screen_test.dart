@@ -6,7 +6,6 @@ import 'package:my_flutter_app/features/auth/data/auth_service.dart';
 import 'package:my_flutter_app/features/dashboard/data/hydration_service.dart';
 import 'package:my_flutter_app/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:my_flutter_app/features/dashboard/presentation/widgets/ios27_liquid_nav_bar.dart';
-import 'package:my_flutter_app/features/dashboard/presentation/widgets/wavy_hydration_blob.dart';
 import 'package:my_flutter_app/features/water_tracker/presentation/water_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,9 +58,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // 1. Wavy blob hero gauge + In Bottle + Battery + Bluetooth cards
-    expect(find.byType(WavyHydrationBlob), findsOneWidget);
+    // 1. Centered intake readout + In Bottle + Battery + Bluetooth cards
     expect(find.bySemanticsLabel('1350 ml today'), findsOneWidget);
+    expect(find.text('1350'), findsOneWidget);
+    expect(find.text('ml today'), findsOneWidget);
     expect(find.text('In Bottle'), findsOneWidget);
     expect(find.text('--'), findsOneWidget);
     expect(find.text(' /750 ml'), findsOneWidget);

@@ -5,11 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../auth/data/auth_service.dart';
+import '../../health/data/health_sync_service.dart';
 import '../../onboarding/presentation/onboarding_provider.dart';
 import '../../water_tracker/presentation/water_provider.dart';
 import '../data/hydration_service.dart';
 import 'widgets/ios27_liquid_nav_bar.dart';
-import 'widgets/wavy_hydration_blob.dart';
 
 /// Main H2O dashboard matching the Apple Health iOS 27 light-frost UI:
 /// 3 tabs (Hydration, Sharing, Profile), wavy water-filled hero badge,
@@ -32,6 +32,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   static const Color _roseError = Color(0xFFE11D48);
 
   final HydrationService _hydrationService = HydrationService();
+  final HealthSyncService _healthService = HealthSyncService();
   Timer? _reminderTimer;
   int _tabIndex = 0;
   bool _showingWaterPlan = false;
@@ -248,18 +249,72 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ref.read(waterBottleProvider.notifier).setDailyTarget(rec);
   }
 
+  Future<void> _toggleHealthSync(
+    bool enable,
+    OnboardingState onboardingState,
+  ) async {
+    if (!enable) {
+      _healthService.disconnect();
+      setState(() => _healthSyncEnabled = false);
+      return;
+    }
+
+    final ok = await _healthService.requestAndSync();
+    if (!mounted) return;
+
+    setState(() => _healthSyncEnabled = ok);
+    if (ok) {
+      final w = _healthService.latestWeightKg;
+      final h = _healthService.latestHeightCm;
+      if (w != null || h != null) {
+        ref.read(onboardingProvider.notifier).updateProfileMetrics(
+              currentWeightKg: w ?? onboardingState.currentWeightKg,
+              heightCm: h ?? onboardingState.heightCm,
+            );
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _healthService.statusMessage ?? 'Health data synced successfully.',
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _healthService.statusMessage ??
+                'Could not sync Health data on this device.',
+          ),
+        ),
+      );
+    }
+  }
+
   Widget _buildWaterPlanPage({
     required OnboardingState onboardingState,
     required int capacityMl,
   }) {
+    final healthSynced = _healthService.isConnected;
     final baselineMl =
         (onboardingState.currentWeightKg * 35).round().clamp(1500, 4500);
     final weightBoost =
         onboardingState.targetWeightKg < onboardingState.currentWeightKg
             ? 150
             : 0;
-    final activityBoost =
-        _activityMode == 1 ? 360 : (_activityMode == 2 ? 520 : 0);
+    final int activityBoost;
+    if (healthSynced &&
+        _healthService.todayActiveKcal != null &&
+        _healthService.todayActiveKcal! > 0) {
+      activityBoost = (_healthService.todayActiveKcal! * 0.8).round();
+    } else if (healthSynced &&
+        _healthService.todayWorkoutMinutes != null &&
+        _healthService.todayWorkoutMinutes! > 0) {
+      activityBoost = _healthService.todayWorkoutMinutes! * 8;
+    } else {
+      activityBoost =
+          _activityMode == 1 ? 360 : (_activityMode == 2 ? 520 : 0);
+    }
     final recommendedMl = baselineMl + weightBoost + activityBoost;
     final safeCap = capacityMl > 0 ? capacityMl : 750;
     final refills = (recommendedMl / safeCap).toStringAsFixed(1);
@@ -285,15 +340,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ? 'Maintain target'
         : '${weightDelta > 0 ? '+' : ''}$weightDelta kg goal support';
 
-    final workoutLabel = _activityMode == 0
-        ? '0 min'
-        : (_activityMode == 1 ? '42 min' : '65 min');
-    final workoutSub = _activityMode == 0
-        ? 'Rest Day'
-        : (_activityMode == 1 ? 'Outdoor Run' : 'HIIT Session');
-    final energyLabel = _activityMode == 0
-        ? '0 kcal'
-        : (_activityMode == 1 ? '460 kcal' : '640 kcal');
+    final workoutLabel = healthSynced
+        ? '${_healthService.todayWorkoutMinutes ?? 0} min'
+        : '--';
+    final workoutSub = healthSynced
+        ? (_healthService.latestWorkoutLabel ?? 'Health Connect')
+        : 'Tap Sync Health';
+    final energyLabel = healthSynced
+        ? '${(_healthService.todayActiveKcal ?? 0).round()} kcal'
+        : '--';
+    final energySub = healthSynced
+        ? '${_healthService.todaySteps ?? 0} steps'
+        : 'Not synced';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
@@ -326,7 +384,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ),
             GestureDetector(
-              onTap: () => setState(() => _healthSyncEnabled = !_healthSyncEnabled),
+              onTap: () => _toggleHealthSync(true, onboardingState),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -513,11 +571,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               ),
               Text(
-                _healthSyncEnabled ? 'Live Synced' : 'Manual Mode',
+                healthSynced ? 'Live Synced' : 'Not Synced',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: _healthSyncEnabled ? _roseError : _inkMuted,
+                  color: healthSynced ? _roseError : _inkMuted,
                 ),
               ),
             ],
@@ -576,7 +634,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _healthSyncEnabled ? 'Health Synced' : 'Estimated',
+                      energySub,
                       style: const TextStyle(fontSize: 12, color: _inkMuted),
                     ),
                   ],
@@ -1417,7 +1475,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final onboardingState = ref.watch(onboardingProvider);
 
     return ListenableBuilder(
-      listenable: Listenable.merge([_hydrationService, AuthService.revision]),
+      listenable: Listenable.merge(
+        [_hydrationService, AuthService.revision, _healthService],
+      ),
       builder: (context, _) {
         final targetMl = _hydrationService.isInitialized
             ? _hydrationService.targetGoalMl
@@ -1431,6 +1491,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         return Scaffold(
           backgroundColor: _bgCanvas,
           body: SafeArea(
+            top: _tabIndex != 0,
             bottom: false,
             child: Center(
               child: ConstrainedBox(
@@ -1551,34 +1612,87 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     return ListView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 108),
+      padding: const EdgeInsets.fromLTRB(0, 0, 0, 108),
       children: [
-        // Top Info icon
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            IconButton(
-              tooltip: 'About Hydration & Bottle Telemetry',
-              onPressed: _showBottleInfoSheet,
-              icon: const Icon(
-                Icons.info_outline_rounded,
-                color: _inkMuted,
-                size: 24,
+        // Dark-blue-to-white top shade with centered intake readout
+        Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: [0.0, 0.28, 0.78, 1.0],
+              colors: [
+                Color(0xFF0F2B63),
+                Color(0xFFDCEAFE),
+                _bgCanvas,
+                _bgCanvas,
+              ],
+            ),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 22),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      IconButton(
+                        tooltip: 'About Hydration & Bottle Telemetry',
+                        onPressed: _showBottleInfoSheet,
+                        icon: Icon(
+                          Icons.info_outline_rounded,
+                          color: Colors.white.withValues(alpha: 0.92),
+                          size: 24,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Semantics(
+                    label: '$todayMl ml today',
+                    excludeSemantics: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$todayMl',
+                          style: const TextStyle(
+                            fontSize: 56,
+                            height: 1.0,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -1.5,
+                            color: _inkPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'ml today',
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.05,
+                            fontWeight: FontWeight.w600,
+                            color: _inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
               ),
             ),
-          ],
-        ),
-
-        // Wavy Water-Filled Scalloped Hero Badge
-        Center(
-          child: WavyHydrationBlob(
-            intakeMl: todayMl,
-            progressRatio: progressRatio,
           ),
         ),
-        const SizedBox(height: 14),
 
-        // In Bottle Segmented Bar Card
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // In Bottle Segmented Bar Card
         _IosCard(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1609,6 +1723,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     inBottleMl != null ? '$inBottleMl' : '--',
                     style: const TextStyle(
                       fontSize: 22,
+                      height: 1.05,
                       fontWeight: FontWeight.w700,
                       color: _inkPrimary,
                     ),
@@ -1617,7 +1732,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ' /$capacityMl ml',
                     style: const TextStyle(
                       fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
+                      height: 1.05,
+                      fontWeight: FontWeight.w600,
                       color: _inkMuted,
                     ),
                   ),
@@ -1700,15 +1816,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       'Bottle Battery',
                       style: TextStyle(
                         fontSize: 12.5,
+                        height: 1.05,
                         color: _inkMuted,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
                       hasBattery ? '$batteryPct%' : '--%',
                       style: const TextStyle(
-                        fontSize: 28,
+                        fontSize: 26,
+                        height: 1.05,
                         fontWeight: FontWeight.w700,
                         color: _inkPrimary,
                       ),
@@ -1784,26 +1902,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       'Bluetooth',
                       style: TextStyle(
                         fontSize: 12.5,
+                        height: 1.05,
                         color: _inkMuted,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
                       isBleConnected ? 'Connected' : 'Not Connected',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: isBleConnected ? 20 : 17,
+                        fontSize: isBleConnected ? 19 : 16.5,
+                        height: 1.05,
                         fontWeight: FontWeight.w700,
                         color: isBleConnected ? _appleBlue : _roseError,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       isBleConnected ? 'Live bottle sync' : 'Tap to pair',
                       style: const TextStyle(
                         fontSize: 11.5,
+                        height: 1.05,
+                        fontWeight: FontWeight.w600,
                         color: _inkMuted,
                       ),
                     ),
@@ -2173,6 +2295,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 goalMl,
                 todayMl,
               ),
+            ],
+          ),
+        ),
             ],
           ),
         ),
@@ -2730,7 +2855,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Apple Health Sync',
+                      'Health Sync',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -2738,9 +2863,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ),
                     Text(
-                      _healthSyncEnabled
-                          ? 'Syncing Dietary Water'
-                          : 'Off \u2022 Tap to enable',
+                      _healthService.isConnected
+                          ? (_healthService.statusMessage ??
+                              'Synced via Health Connect')
+                          : (_healthService.statusMessage ??
+                              'Off \u2022 Tap to allow Health Connect'),
                       style: const TextStyle(
                         fontSize: 12.5,
                         color: _inkMuted,
@@ -2752,7 +2879,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Switch.adaptive(
                 value: _healthSyncEnabled,
                 activeTrackColor: _greenToggle,
-                onChanged: (v) => setState(() => _healthSyncEnabled = v),
+                onChanged: (v) => _toggleHealthSync(v, onboardingState),
               ),
             ],
           ),

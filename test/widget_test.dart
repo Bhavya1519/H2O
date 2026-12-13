@@ -335,34 +335,34 @@ void main() {
       expect(find.text('Female'), findsOneWidget);
       expect(find.text('Other'), findsOneWidget);
 
-      // Select Male -> verifies male figure in Height screen
+      // Select Male -> verifies roller-only Height screen (no figure)
       await tester.tap(find.text('Male'));
-      await tester.pumpAndSettle();
+      await tester.pump();
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
       expect(find.text('Your Height'), findsOneWidget);
-      expect(find.byKey(const ValueKey('height_figure_male')), findsOneWidget);
+      expect(find.byKey(const ValueKey('height_figure_male')), findsNothing);
 
-      // Go back, select Other -> verifies neutral figure in Height screen
+      // Go back, select Other -> verifies neutral/no figure in Height screen
       await tester.tap(find.byIcon(Icons.chevron_left_rounded));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Other'));
-      await tester.pumpAndSettle();
+      await tester.pump();
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('height_figure_other')), findsOneWidget);
+      expect(find.byKey(const ValueKey('height_figure_other')), findsNothing);
 
-      // Go back, select Female -> verifies female figure + height unit toggle
+      // Go back, select Female -> verifies height unit toggle
       await tester.tap(find.byIcon(Icons.chevron_left_rounded));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Female'));
-      await tester.pumpAndSettle();
+      await tester.pump();
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('height_figure_female')), findsOneWidget);
+      expect(find.byKey(const ValueKey('height_figure_female')), findsNothing);
       expect(find.text('5 ft 2 in'), findsOneWidget);
       await tester.tap(find.text('cm'));
       await tester.pumpAndSettle();

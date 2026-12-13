@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -48,13 +49,14 @@ class HeightSelectionScreen extends ConsumerWidget {
             final ratio = ((state.heightCm - _minCm) / (_maxCm - _minCm))
                 .clamp(0.0, 1.0);
             final indicatorY = topPadding + usableHeight * (1.0 - ratio);
-            final figureHeight =
-                (stageHeight - bottomPadding - indicatorY).clamp(64.0, stageHeight);
 
             void updateFromDy(double localY) {
               final nextRatio =
                   (1.0 - ((localY - topPadding) / usableHeight)).clamp(0.0, 1.0);
               final nextCm = _minCm + nextRatio * (_maxCm - _minCm);
+              if (nextCm.round() != state.heightCm.round()) {
+                HapticFeedback.selectionClick();
+              }
               notifier.setHeightCm(nextCm);
             }
 
@@ -77,21 +79,6 @@ class HeightSelectionScreen extends ConsumerWidget {
                         useFeet: state.useFeet,
                         minCm: _minCm,
                         maxCm: _maxCm,
-                      ),
-                    ),
-                  ),
-
-                  // Proportional figure aligned to floor & indicator height
-                  Positioned(
-                    left: 8,
-                    right: rulerWidth + 14,
-                    bottom: bottomPadding,
-                    height: figureHeight,
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: _HeightFigureDisplay(
-                        sex: state.sex,
-                        height: figureHeight,
                       ),
                     ),
                   ),
@@ -152,44 +139,6 @@ class HeightSelectionScreen extends ConsumerWidget {
       ),
       onBack: () => context.go('/onboarding/sex'),
       onNext: () => context.go('/onboarding/weight'),
-    );
-  }
-}
-
-class _HeightFigureDisplay extends StatelessWidget {
-  const _HeightFigureDisplay({
-    required this.sex,
-    required this.height,
-  });
-
-  final OnboardingSex sex;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    final String? assetPath = switch (sex) {
-      OnboardingSex.female => 'assets/images/height_figure_female.png',
-      OnboardingSex.male => 'assets/images/height_figure_male.png',
-      OnboardingSex.other => null,
-    };
-
-    if (assetPath == null) {
-      return CustomPaint(
-        key: const ValueKey('height_figure_other'),
-        size: Size(height * 0.34, height),
-        painter: const _NeutralFigurePainter(),
-      );
-    }
-
-    return Image.asset(
-      assetPath,
-      key: ValueKey('height_figure_${sex.name}'),
-      height: height,
-      fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => CustomPaint(
-        size: Size(height * 0.34, height),
-        painter: const _NeutralFigurePainter(),
-      ),
     );
   }
 }
@@ -289,84 +238,4 @@ class _VerticalHeightRulerPainter extends CustomPainter {
   bool shouldRepaint(covariant _VerticalHeightRulerPainter oldDelegate) {
     return oldDelegate.useFeet != useFeet;
   }
-}
-
-/// Clean unisex height silhouette rendered when `Other` is selected (or as fallback).
-class _NeutralFigurePainter extends CustomPainter {
-  const _NeutralFigurePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cx = w / 2;
-
-    final fillPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Color(0xFF60A5FA),
-          Color(0xFF2563EB),
-        ],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-
-    // Head
-    final headR = (h * 0.068).clamp(8.0, w * 0.24);
-    canvas.drawCircle(Offset(cx, headR), headR, fillPaint);
-
-    // Neck
-    final neckTop = headR * 1.9;
-    final torsoTop = h * 0.175;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTRB(cx - w * 0.09, neckTop, cx + w * 0.09, torsoTop + 6),
-        const Radius.circular(6),
-      ),
-      fillPaint,
-    );
-
-    // Shoulders & Torso
-    final torsoBottom = h * 0.53;
-    canvas.drawRRect(
-      RRect.fromRectAndCorners(
-        Rect.fromLTRB(cx - w * 0.24, torsoTop, cx + w * 0.24, torsoBottom),
-        topLeft: Radius.circular(w * 0.12),
-        topRight: Radius.circular(w * 0.12),
-        bottomLeft: Radius.circular(w * 0.06),
-        bottomRight: Radius.circular(w * 0.06),
-      ),
-      fillPaint,
-    );
-
-    // Arms
-    final armTop = torsoTop + h * 0.015;
-    final armBottom = h * 0.55;
-    for (final sign in const [-1.0, 1.0]) {
-      final armX = cx + sign * w * 0.31;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTRB(armX - w * 0.055, armTop, armX + w * 0.055, armBottom),
-          Radius.circular(w * 0.055),
-        ),
-        fillPaint,
-      );
-    }
-
-    // Legs
-    final legTop = torsoBottom - 6;
-    for (final sign in const [-1.0, 1.0]) {
-      final legX = cx + sign * w * 0.125;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTRB(legX - w * 0.08, legTop, legX + w * 0.08, h),
-          Radius.circular(w * 0.075),
-        ),
-        fillPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'onboarding_widgets.dart';
 
@@ -35,35 +36,62 @@ class HorizontalWeightRuler extends StatelessWidget {
       onHorizontalDragUpdate: (details) {
         final next = (value - details.delta.dx / pxPerUnit)
             .clamp(minValue, maxValue);
+        if (next.round() != value.round()) {
+          HapticFeedback.selectionClick();
+        }
         onChanged(next);
       },
       child: SizedBox(
         height: 112,
         width: double.infinity,
-        child: ShaderMask(
-          shaderCallback: (bounds) => const LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Colors.transparent,
-              Colors.white,
-              Colors.white,
-              Colors.transparent,
-            ],
-            stops: [0.0, 0.12, 0.88, 1.0],
-          ).createShader(bounds),
-          blendMode: BlendMode.dstIn,
-          child: CustomPaint(
-            painter: _HorizontalRulerPainter(
-              value: value,
-              minValue: minValue,
-              maxValue: maxValue,
-              highlightFromValue: highlightFromValue,
-              majorStep: majorStep,
-              minorStep: minorStep,
-              pixelsPerUnit: pxPerUnit,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CustomPaint(
+              painter: _HorizontalRulerPainter(
+                value: value,
+                minValue: minValue,
+                maxValue: maxValue,
+                highlightFromValue: highlightFromValue,
+                majorStep: majorStep,
+                minorStep: minorStep,
+                pixelsPerUnit: pxPerUnit,
+              ),
             ),
-          ),
+            const IgnorePointer(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  SizedBox(
+                    width: 40,
+                    height: double.infinity,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [Colors.white, Color(0x00FFFFFF)],
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 40,
+                    height: double.infinity,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerRight,
+                          end: Alignment.centerLeft,
+                          colors: [Colors.white, Color(0x00FFFFFF)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -127,16 +155,13 @@ class _HorizontalRulerPainter extends CustomPainter {
       if (x < -10 || x > size.width + 10) continue;
 
       final isMajor = tick % majorStep == 0;
-      final isCenter = (tick - value).abs() < (minorStep / 2);
 
-      tickPaint.color = isCenter
-          ? OnboardingColors.blueMid
-          : (isMajor ? OnboardingColors.tickBright : OnboardingColors.tickDim);
-      tickPaint.strokeWidth = isCenter ? 1.8 : 1.1;
+      tickPaint.color =
+          isMajor ? OnboardingColors.tickBright : OnboardingColors.tickDim;
+      tickPaint.strokeWidth = 1.1;
 
-      final top = isCenter ? tickTop - 2 : (isMajor ? tickTop : tickTop + 4);
-      final bottom = isCenter ? tickBottom + 4 : tickBottom;
-      canvas.drawLine(Offset(x, top), Offset(x, bottom), tickPaint);
+      final top = isMajor ? tickTop : tickTop + 4;
+      canvas.drawLine(Offset(x, top), Offset(x, tickBottom), tickPaint);
 
       if (isMajor) {
         labelPainter.text = TextSpan(

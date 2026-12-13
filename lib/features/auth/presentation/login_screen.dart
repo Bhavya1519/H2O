@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,12 +21,7 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen>
-    with SingleTickerProviderStateMixin {
-  static const Color _skyTop = Color(0xFFC3E9FD);
-  static const Color _skyBottom = Color(0xFFB2E4FC);
-  static const Color _waveBack = Color(0xFF8CD8FA);
-  static const Color _waveFront = Color(0xFF56C3F5);
+class _LoginScreenState extends State<LoginScreen> {
   static const Color _buttonBlueStart = Color(0xFF2E78FA);
   static const Color _buttonBlueEnd = Color(0xFF1D5CE6);
   static const Color _primaryBlue = _buttonBlueEnd;
@@ -41,8 +34,6 @@ class _LoginScreenState extends State<LoginScreen>
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-
-  late final AnimationController _waveController;
 
   bool _obscurePassword = true;
   bool _isRegisterMode = false;
@@ -57,15 +48,10 @@ class _LoginScreenState extends State<LoginScreen>
       _validationError =
           'Your session expired after 30 days of inactivity. Please sign in again.';
     }
-    _waveController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 6),
-    )..repeat();
   }
 
   @override
   void dispose() {
-    _waveController.dispose();
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -119,8 +105,7 @@ class _LoginScreenState extends State<LoginScreen>
       try {
         final container = ProviderScope.containerOf(context, listen: false);
         final ob = container.read(onboardingProvider);
-        skipOnboarding =
-            !_isRegisterMode &&
+        skipOnboarding = !_isRegisterMode &&
             ob.hasCompleted &&
             ob.ownerEmail != null &&
             ob.ownerEmail == email.toLowerCase();
@@ -342,214 +327,217 @@ class _LoginScreenState extends State<LoginScreen>
       body: LayoutBuilder(
         builder: (context, constraints) {
           final viewportHeight = constraints.maxHeight;
-          final waveHeaderHeight = (viewportHeight * 0.41).clamp(190.0, 335.0);
 
-          return SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: viewportHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    children: [
-                      // Top layered sky-blue floating wave banner with arched white cutout
-                      SizedBox(
-                        width: double.infinity,
-                        height: waveHeaderHeight,
-                        child: AnimatedBuilder(
-                          animation: _waveController,
-                          builder: (context, _) {
-                            return CustomPaint(
-                              painter: _WaterWaveHeaderPainter(
-                                progress: _waveController.value,
-                                skyTop: _skyTop,
-                                skyBottom: _skyBottom,
-                                waveBack: _waveBack,
-                                waveFront: _waveFront,
-                              ),
-                            );
-                          },
+          return DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.18, 0.44, 1.0],
+                colors: [
+                  Color(0xFF0F2B63),
+                  Color(0xFFE0ECFF),
+                  Color(0xFFFFFFFF),
+                  Color(0xFFFFFFFF),
+                ],
+              ),
+            ),
+            child: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: viewportHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      children: [
+                        SafeArea(
+                          bottom: false,
+                          child: SizedBox(
+                            height: (viewportHeight * 0.25).clamp(72.0, 240.0),
+                          ),
                         ),
-                      ),
 
-                      // Main centered white form content
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 420),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 28),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                const SizedBox(height: 6),
-                                Text(
-                                  _isRegisterMode
-                                      ? 'Create Account!'
-                                      : 'Welcome to H2O!',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: -0.4,
-                                    color: _textDark,
+                        // Main centered white form content
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 28),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _isRegisterMode
+                                        ? 'Create Account!'
+                                        : 'Welcome to H2O!',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -0.4,
+                                      color: _textDark,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  _isRegisterMode
-                                      ? 'Start tracking your daily hydration'
-                                      : 'Keep your hydration data safe',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: _textMuted,
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _isRegisterMode
+                                        ? 'Start tracking your daily hydration'
+                                        : 'Keep your hydration data safe',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: _textMuted,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 28),
+                                  const SizedBox(height: 28),
 
-                                if (_isRegisterMode) ...[
+                                  if (_isRegisterMode) ...[
+                                    _PillInputField(
+                                      label: 'Full Name',
+                                      hintText: 'Alex Rivera',
+                                      controller: _nameController,
+                                      enabled: !_isSubmitting,
+                                      textInputAction: TextInputAction.next,
+                                    ),
+                                    const SizedBox(height: 16),
+                                  ],
+
+                                  // Email Pill Input
                                   _PillInputField(
-                                    label: 'Full Name',
-                                    hintText: 'Alex Rivera',
-                                    controller: _nameController,
+                                    label: 'Email',
+                                    hintText: 'name@domain.com',
+                                    controller: _emailController,
                                     enabled: !_isSubmitting,
+                                    keyboardType: TextInputType.emailAddress,
                                     textInputAction: TextInputAction.next,
                                   ),
                                   const SizedBox(height: 16),
-                                ],
 
-                                // Email Pill Input
-                                _PillInputField(
-                                  label: 'Email',
-                                  hintText: 'name@domain.com',
-                                  controller: _emailController,
-                                  enabled: !_isSubmitting,
-                                  keyboardType: TextInputType.emailAddress,
-                                  textInputAction: TextInputAction.next,
-                                ),
-                                const SizedBox(height: 16),
-
-                                // Password Pill Input
-                                _PillInputField(
-                                  label: 'Password',
-                                  hintText: '••••••••',
-                                  controller: _passwordController,
-                                  enabled: !_isSubmitting,
-                                  obscureText: _obscurePassword,
-                                  textInputAction: TextInputAction.done,
-                                  onSubmitted: (_) => _onPrimarySubmit(),
-                                  trailing: IconButton(
-                                    onPressed: _isSubmitting
-                                        ? null
-                                        : () {
-                                            setState(() {
-                                              _obscurePassword =
-                                                  !_obscurePassword;
-                                            });
-                                          },
-                                    icon: Icon(
-                                      _obscurePassword
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      color: const Color(0xFF6B7280),
-                                      size: 22,
-                                    ),
-                                  ),
-                                ),
-
-                                if (_validationError != null) ...[
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    _validationError!,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFFE11D48),
-                                    ),
-                                  ),
-                                ],
-
-                                const SizedBox(height: 24),
-
-                                // Primary Pill Button (LOGIN / REGISTER)
-                                _BlueGradientButton(
-                                  label: _isRegisterMode ? 'REGISTER' : 'LOGIN',
-                                  height: 58,
-                                  fontSize: 16,
-                                  letterSpacing: 0.9,
-                                  isLoading: _isSubmitting,
-                                  onPressed: _onPrimarySubmit,
-                                ),
-
-                                if (!_isRegisterMode) ...[
-                                  const SizedBox(height: 14),
-                                  Center(
-                                    child: TextButton(
+                                  // Password Pill Input
+                                  _PillInputField(
+                                    label: 'Password',
+                                    hintText: '••••••••',
+                                    controller: _passwordController,
+                                    enabled: !_isSubmitting,
+                                    obscureText: _obscurePassword,
+                                    textInputAction: TextInputAction.done,
+                                    onSubmitted: (_) => _onPrimarySubmit(),
+                                    trailing: IconButton(
                                       onPressed: _isSubmitting
                                           ? null
-                                          : _openForgotPasswordSheet,
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: _linkBlue,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 6,
-                                        ),
-                                      ),
-                                      child: const Text(
-                                        'Forgot password?',
-                                        style: TextStyle(
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                          : () {
+                                              setState(() {
+                                                _obscurePassword =
+                                                    !_obscurePassword;
+                                              });
+                                            },
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        color: const Color(0xFF6B7280),
+                                        size: 22,
                                       ),
                                     ),
                                   ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
 
-                  // Bottom Account Switch Link
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(28, 18, 28, 24),
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            _isRegisterMode
-                                ? 'Already have an account? '
-                                : "Don't have an account? ",
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF374151),
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: _toggleAuthMode,
-                            child: Text(
-                              _isRegisterMode ? 'Login!' : 'Register!',
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w800,
-                                color: _linkBlue,
+                                  if (_validationError != null) ...[
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _validationError!,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFE11D48),
+                                      ),
+                                    ),
+                                  ],
+
+                                  const SizedBox(height: 24),
+
+                                  // Primary Pill Button (LOGIN / REGISTER)
+                                  _BlueGradientButton(
+                                    label:
+                                        _isRegisterMode ? 'REGISTER' : 'LOGIN',
+                                    height: 58,
+                                    fontSize: 16,
+                                    letterSpacing: 0.9,
+                                    isLoading: _isSubmitting,
+                                    onPressed: _onPrimarySubmit,
+                                  ),
+
+                                  if (!_isRegisterMode) ...[
+                                    const SizedBox(height: 14),
+                                    Center(
+                                      child: TextButton(
+                                        onPressed: _isSubmitting
+                                            ? null
+                                            : _openForgotPasswordSheet,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: _linkBlue,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Forgot password?',
+                                          style: TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           ),
-                        ],
+                        ),
+                      ],
+                    ),
+
+                    // Bottom Account Switch Link
+                    SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(28, 18, 28, 24),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              _isRegisterMode
+                                  ? 'Already have an account? '
+                                  : "Don't have an account? ",
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF374151),
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: _toggleAuthMode,
+                              child: Text(
+                                _isRegisterMode ? 'Login!' : 'Register!',
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: _linkBlue,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -742,109 +730,5 @@ class _BlueGradientButton extends StatelessWidget {
               ),
       ),
     );
-  }
-}
-
-/// Paints the soft light-blue sky gradient, two floating animated wave ribbons,
-/// and the convex white sheet arch at the bottom.
-class _WaterWaveHeaderPainter extends CustomPainter {
-  const _WaterWaveHeaderPainter({
-    required this.progress,
-    required this.skyTop,
-    required this.skyBottom,
-    required this.waveBack,
-    required this.waveFront,
-  });
-
-  final double progress;
-  final Color skyTop;
-  final Color skyBottom;
-  final Color waveBack;
-  final Color waveFront;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final rect = Offset.zero & size;
-    final phase = progress * 2 * math.pi;
-
-    // 1. Soft sky gradient background
-    final skyPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [skyTop, skyBottom],
-      ).createShader(rect);
-    canvas.drawRect(rect, skyPaint);
-
-    // 2. Upper softer floating wave band arching smoothly across the horizon
-    _drawWaveBand(
-      canvas: canvas,
-      width: w,
-      height: h,
-      baseY: h * 0.77,
-      archLift: h * 0.14,
-      amplitude: 9.0,
-      cycles: 1.2,
-      phaseShift: phase,
-      color: waveBack.withValues(alpha: 0.65),
-    );
-
-    // 3. Deeper vibrant cyan floating wave band underneath
-    _drawWaveBand(
-      canvas: canvas,
-      width: w,
-      height: h,
-      baseY: h * 0.85,
-      archLift: h * 0.12,
-      amplitude: 8.0,
-      cycles: 1.05,
-      phaseShift: -phase + 1.0,
-      color: waveFront,
-    );
-
-    // 4. Crisp white arch rising from the bottom to form the white sheet edge
-    final whiteArchPath = Path()
-      ..moveTo(0, h)
-      ..quadraticBezierTo(w * 0.50, h * 0.77, w, h)
-      ..close();
-    canvas.drawPath(whiteArchPath, Paint()..color = Colors.white);
-  }
-
-  void _drawWaveBand({
-    required Canvas canvas,
-    required double width,
-    required double height,
-    required double baseY,
-    required double archLift,
-    required double amplitude,
-    required double cycles,
-    required double phaseShift,
-    required Color color,
-  }) {
-    final path = Path()..moveTo(0, height);
-    const steps = 48;
-    for (int i = 0; i <= steps; i++) {
-      final t = i / steps;
-      final x = t * width;
-      final arch = math.sin(t * math.pi) * archLift;
-      final ripple = math.sin(t * cycles * 2 * math.pi + phaseShift) * amplitude;
-      path.lineTo(x, baseY - arch + ripple);
-    }
-    path
-      ..lineTo(width, height)
-      ..close();
-
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(covariant _WaterWaveHeaderPainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.skyTop != skyTop ||
-        oldDelegate.skyBottom != skyBottom ||
-        oldDelegate.waveBack != waveBack ||
-        oldDelegate.waveFront != waveFront;
   }
 }
