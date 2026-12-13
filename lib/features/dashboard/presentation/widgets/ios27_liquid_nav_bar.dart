@@ -176,9 +176,12 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
-        child: Container(
-          height: 66,
+        padding: const EdgeInsets.fromLTRB(56, 0, 56, 16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 260),
+            child: Container(
+              height: 56,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             boxShadow: const [
@@ -258,15 +261,15 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                           colors: _isDragging
                                               ? const [
                                                   Color.fromRGBO(
-                                                      255, 255, 255, 0.96),
+                                                      248, 251, 255, 0.88),
                                                   Color.fromRGBO(
-                                                      244, 248, 255, 0.86),
+                                                      218, 234, 254, 0.68),
                                                 ]
                                               : const [
                                                   Color.fromRGBO(
-                                                      255, 255, 255, 0.92),
+                                                      236, 244, 255, 0.78),
                                                   Color.fromRGBO(
-                                                      241, 245, 249, 0.78),
+                                                      214, 230, 252, 0.62),
                                                 ],
                                         ),
                                         border: Border.all(
@@ -274,7 +277,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                               ? const Color.fromRGBO(
                                                   255, 255, 255, 0.98)
                                               : const Color.fromRGBO(
-                                                  255, 255, 255, 0.90),
+                                                  226, 238, 255, 0.90),
                                           width: 0.9,
                                         ),
                                         boxShadow: [
@@ -302,9 +305,9 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                             stops: const [0.0, 0.45, 1.0],
                                             colors: [
                                               Color.fromRGBO(255, 255, 255,
-                                                  _isDragging ? 0.55 : 0.32),
+                                                  _isDragging ? 0.65 : 0.45),
                                               Color.fromRGBO(255, 255, 255,
-                                                  _isDragging ? 0.18 : 0.08),
+                                                  _isDragging ? 0.22 : 0.12),
                                               Colors.transparent,
                                             ],
                                           ),
@@ -337,7 +340,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                               isActive
                                                   ? item.activeIcon
                                                   : item.icon,
-                                              size: 22,
+                                              size: 20,
                                               color: color,
                                             ),
                                             const SizedBox(height: 2),
@@ -346,7 +349,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 10.5,
+                                                fontSize: 10,
                                                 height: 1.1,
                                                 fontWeight: isActive
                                                     ? FontWeight.w700
@@ -371,6 +374,8 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 }
