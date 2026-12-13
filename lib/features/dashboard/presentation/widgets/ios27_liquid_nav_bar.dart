@@ -181,7 +181,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 260),
             child: Container(
-              height: 56,
+              height: 68,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             boxShadow: const [
@@ -340,16 +340,16 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                               isActive
                                                   ? item.activeIcon
                                                   : item.icon,
-                                              size: 20,
+                                              size: 23,
                                               color: color,
                                             ),
-                                            const SizedBox(height: 2),
+                                            const SizedBox(height: 3),
                                             Text(
                                               item.label,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 10,
+                                                fontSize: 11,
                                                 height: 1.1,
                                                 fontWeight: isActive
                                                     ? FontWeight.w700

@@ -2421,34 +2421,38 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           'Sharing',
           style: TextStyle(
             fontSize: 28,
+            height: 1.05,
             fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
             color: _inkPrimary,
           ),
         ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF2896F6), Color(0xFF157BE8)],
-            ),
-            borderRadius: BorderRadius.circular(22),
+        const SizedBox(height: 4),
+        const Text(
+          'Compare daily hydration with friends',
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+            color: _inkMuted,
           ),
+        ),
+        const SizedBox(height: 16),
+        _IosCard(
+          onTap: () => _showShareBottleSheet(bottleState),
+          padding: const EdgeInsets.all(16),
           child: Row(
             children: [
               Container(
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.22),
+                  color: _appleBlue.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
                   Icons.ios_share_rounded,
-                  color: Colors.white,
-                  size: 22,
+                  color: _appleBlue,
+                  size: 20,
                 ),
               ),
               const SizedBox(width: 12),
@@ -2459,135 +2463,150 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     Text(
                       'Share Bottle',
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: _inkPrimary,
                       ),
                     ),
+                    SizedBox(height: 2),
                     Text(
-                      'Sync intake & nudges',
+                      'Invite friends & sync nudges',
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: Colors.white70,
+                        color: _inkMuted,
                       ),
                     ),
                   ],
                 ),
               ),
-              ElevatedButton(
-                onPressed: () => _showShareBottleSheet(bottleState),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white.withValues(alpha: 0.24),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: const StadiumBorder(),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: _appleBlue,
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: const Text(
-                  'Share ›',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                  'Share',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Leaderboard',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: _inkPrimary,
-              ),
-            ),
-            Text(
-              'Today',
-              style: TextStyle(
-                fontSize: 13,
-                color: _inkMuted,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         _IosCard(
-          padding: const EdgeInsets.all(16),
-          child: Row(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: const BoxDecoration(
-                  color: _appleBlue,
-                  shape: BoxShape.circle,
-                ),
-                child: const Center(
-                  child: Text(
-                    '1',
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Leaderboard',
                     style: TextStyle(
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                      color: _inkPrimary,
                     ),
                   ),
-                ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _pillGrey,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'Today',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _inkMuted,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'You',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: _appleBlue,
-                          ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: const BoxDecoration(
+                      color: _appleBlue,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Center(
+                      child: Text(
+                        '1',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
                         ),
-                        Text(
-                          '$todayMl ml',
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: _appleBlue,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'You',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: _inkPrimary,
+                              ),
+                            ),
+                            Text(
+                              '$todayMl ml',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: _appleBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 6,
+                            backgroundColor: const Color(0xFFE2E8F0),
+                            valueColor: const AlwaysStoppedAnimation(_appleBlue),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 6,
-                        backgroundColor: const Color(0xFFE2E8F0),
-                        valueColor: const AlwaysStoppedAnimation(_appleBlue),
-                      ),
-                    ),
-                  ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'No friends paired yet. Tap Share above to invite someone.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: _inkMuted,
                 ),
               ),
             ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        const _IosCard(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            'Tap Share Bottle above to invite friends and compare daily hydration.',
-            style: TextStyle(
-              fontSize: 13,
-              color: _inkMuted,
-            ),
           ),
         ),
       ],
