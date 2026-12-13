@@ -100,7 +100,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('ml today'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'\d+ ml today')), findsOneWidget);
       expect(find.text('Welcome to H2O!'), findsNothing);
     },
   );

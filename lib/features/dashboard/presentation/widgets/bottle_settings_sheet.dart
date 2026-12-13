@@ -303,34 +303,16 @@ class BottleSettingsSheet extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       _buildSpecItem(
-<<<<<<< HEAD
-                        Icons.battery_charging_full_rounded,
-                        batteryText,
-                        'Battery',
-                        AppColors.emeraldAccent,
-=======
-                        (isLiveConnected
-                                ? bottleState.isBatteryCharging
-                                : service.isBatteryCharging)
+                        (isBleConnected && bottleState.isBatteryCharging)
                             ? Icons.battery_charging_full_rounded
-                            : ((isLiveConnected
-                                        ? bottleState.batteryPercent
-                                        : service.batteryPercent) >=
-                                    50
-                                ? Icons.battery_full_rounded
-                                : Icons.battery_3_bar_rounded),
-                        '${isLiveConnected ? bottleState.batteryPercent : service.batteryPercent}%',
-                        (isLiveConnected
-                                ? bottleState.isBatteryCharging
-                                : service.isBatteryCharging)
+                            : Icons.battery_std_rounded,
+                        batteryText,
+                        (isBleConnected && bottleState.isBatteryCharging)
                             ? 'Charging'
                             : 'Battery',
-                        (isLiveConnected
-                                ? bottleState.isBatteryCharging
-                                : service.isBatteryCharging)
+                        (isBleConnected && bottleState.isBatteryCharging)
                             ? AppColors.cyanAccent
                             : AppColors.emeraldAccent,
->>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
                       ),
                       Container(
                         width: 1,

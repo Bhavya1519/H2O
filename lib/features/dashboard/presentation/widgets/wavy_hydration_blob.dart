@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 /// Scalloped wavy water-filled hero gauge matching `apple-health-ios27-preview.html`:
@@ -152,6 +153,7 @@ class _WavyBlobPainter extends CustomPainter {
       text: TextSpan(
         text: '$intakeMl',
         style: TextStyle(
+          fontFamily: kIsWeb ? 'Segoe UI' : null,
           fontSize: 50,
           fontWeight: FontWeight.w700,
           height: 1.0,
@@ -166,6 +168,7 @@ class _WavyBlobPainter extends CustomPainter {
       text: TextSpan(
         text: 'ml today',
         style: TextStyle(
+          fontFamily: kIsWeb ? 'Segoe UI' : null,
           fontSize: 14,
           fontWeight: FontWeight.w600,
           color: unitColor,

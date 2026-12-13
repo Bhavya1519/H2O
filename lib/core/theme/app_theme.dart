@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 /// Ultra-Premium White, Blue & Dark Blue Theme Definition for H2O Hydration Tracker.
@@ -137,7 +138,16 @@ class AppColors {
 class AppTypography {
   AppTypography._();
 
-  static const String _fontFamily = 'Roboto';
+  static const String? _fontFamily = kIsWeb ? 'Segoe UI' : null;
+  static const List<String> fontFallback = [
+    '-apple-system',
+    'BlinkMacSystemFont',
+    'SF Pro Display',
+    'SF Pro Text',
+    'Segoe UI',
+    'Roboto',
+    'sans-serif',
+  ];
 
   static const TextStyle displayLarge = TextStyle(
     fontFamily: _fontFamily,
@@ -596,7 +606,8 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       scaffoldBackgroundColor: AppColors.background,
-      fontFamily: 'Roboto',
+      fontFamily: AppTypography._fontFamily,
+      fontFamilyFallback: AppTypography.fontFallback,
       colorScheme: const ColorScheme(
         brightness: Brightness.light,
         primary: AppColors.primaryBlue,

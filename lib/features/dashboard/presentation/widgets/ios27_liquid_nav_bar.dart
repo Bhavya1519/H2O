@@ -25,17 +25,17 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
     (
       label: 'Hydration',
       activeIcon: Icons.favorite_rounded,
-      icon: Icons.favorite_border_rounded,
+      icon: Icons.favorite_rounded,
     ),
     (
       label: 'Sharing',
       activeIcon: Icons.group_rounded,
-      icon: Icons.group_outlined,
+      icon: Icons.group_rounded,
     ),
     (
       label: 'Profile',
       activeIcon: Icons.account_circle_rounded,
-      icon: Icons.account_circle_outlined,
+      icon: Icons.account_circle_rounded,
     ),
   ];
 
@@ -44,8 +44,10 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
   double _targetPos = 0.0;
   double _velocity = 0.0;
   bool _isDragging = false;
+  bool _movedDuringPointer = false;
+  int? _activePointerId;
+  double _dragStartGlobalX = 0.0;
   double _dragStartPos = 0.0;
-  double _dragDeltaX = 0.0;
 
   @override
   void initState() {
@@ -96,30 +98,54 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
     if (mounted) setState(() {});
   }
 
-  void _handleDragStart(DragStartDetails details) {
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_activePointerId != null) return;
     setState(() {
+      _activePointerId = event.pointer;
       _isDragging = true;
+      _movedDuringPointer = false;
+      _dragStartGlobalX = event.position.dx;
       _dragStartPos = _currentPos;
-      _dragDeltaX = 0.0;
     });
     _ticker.stop();
   }
 
-  void _handleDragUpdate(DragUpdateDetails details, double slotWidth) {
-    if (!_isDragging || slotWidth <= 0) return;
-    _dragDeltaX += details.delta.dx;
-    final nextPos =
-        (_dragStartPos + (_dragDeltaX / slotWidth)).clamp(-0.02, 2.02);
+  void _handlePointerMove(PointerMoveEvent event, double slotWidth) {
+    if (!_isDragging || event.pointer != _activePointerId || slotWidth <= 0) {
+      return;
+    }
+    final dx = event.position.dx - _dragStartGlobalX;
+    if (dx.abs() > 4.0) {
+      _movedDuringPointer = true;
+    }
+    final nextPos = (_dragStartPos + (dx / slotWidth)).clamp(-0.04, 2.04);
+    final nextVel = nextPos - _currentPos;
+    final previewTab = nextPos.round().clamp(0, _tabs.length - 1);
     setState(() {
-      _velocity = nextPos - _currentPos;
+      _velocity = nextVel;
       _currentPos = nextPos;
     });
+    if (_movedDuringPointer && previewTab != widget.selectedIndex) {
+      widget.onSelect(previewTab);
+    }
   }
 
-  void _handleDragEnd(DragEndDetails details) {
-    if (!_isDragging) return;
-    final snapped = _currentPos.round().clamp(0, _tabs.length - 1);
+  void _handlePointerEnd(
+    int pointer,
+    double localX,
+    double totalWidth,
+  ) {
+    if (!_isDragging || pointer != _activePointerId) return;
+    final int snapped;
+    if (!_movedDuringPointer && totalWidth > 0) {
+      snapped = ((localX / totalWidth) * _tabs.length)
+          .floor()
+          .clamp(0, _tabs.length - 1);
+    } else {
+      snapped = _currentPos.round().clamp(0, _tabs.length - 1);
+    }
     setState(() {
+      _activePointerId = null;
       _isDragging = false;
       _targetPos = snapped.toDouble();
     });
@@ -127,6 +153,17 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
     if (snapped != widget.selectedIndex) {
       widget.onSelect(snapped);
     }
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    if (!_isDragging || event.pointer != _activePointerId) return;
+    final snapped = _currentPos.round().clamp(0, _tabs.length - 1);
+    setState(() {
+      _activePointerId = null;
+      _isDragging = false;
+      _targetPos = snapped.toDouble();
+    });
+    _ensureRunning();
   }
 
   @override
@@ -170,52 +207,34 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                     end: Alignment.bottomCenter,
                     stops: [0.0, 0.55, 1.0],
                     colors: [
-                      Color.fromRGBO(255, 255, 255, 0.72),
-                      Color.fromRGBO(246, 248, 253, 0.54),
-                      Color.fromRGBO(255, 255, 255, 0.66),
+                      Color.fromRGBO(255, 255, 255, 0.90),
+                      Color.fromRGBO(255, 255, 255, 0.80),
+                      Color.fromRGBO(255, 255, 255, 0.88),
                     ],
                   ),
                   border: Border.all(
-                    color: const Color.fromRGBO(255, 255, 255, 0.85),
+                    color: const Color.fromRGBO(255, 255, 255, 0.96),
                     width: 1.0,
                   ),
                 ),
-                child: Stack(
-                  children: [
-                    // Specular top rim shimmer matching `.liquid-glass-rim`
-                    Positioned(
-                      top: 0,
-                      left: 19,
-                      right: 19,
-                      height: 1.5,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(999),
-                            gradient: const LinearGradient(
-                              stops: [0.04, 0.28, 0.50, 0.72, 0.96],
-                              colors: [
-                                Colors.transparent,
-                                Color.fromRGBO(255, 255, 255, 0.65),
-                                Color.fromRGBO(255, 255, 255, 0.92),
-                                Color.fromRGBO(255, 255, 255, 0.65),
-                                Colors.transparent,
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final tabWidth = constraints.maxWidth / _tabs.length;
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                        final totalWidth = constraints.maxWidth;
+                        final tabWidth = totalWidth / _tabs.length;
+                        final glossShift =
+                            ((_currentPos - 1.0) * 0.35 + _velocity * 1.4)
+                                .clamp(-0.7, 0.7);
 
-                        return GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onHorizontalDragStart: _handleDragStart,
-                          onHorizontalDragUpdate: (d) =>
-                              _handleDragUpdate(d, tabWidth),
-                          onHorizontalDragEnd: _handleDragEnd,
+                        return Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: _handlePointerDown,
+                          onPointerMove: (e) => _handlePointerMove(e, tabWidth),
+                          onPointerUp: (e) => _handlePointerEnd(
+                            e.pointer,
+                            e.localPosition.dx,
+                            totalWidth,
+                          ),
+                          onPointerCancel: _handlePointerCancel,
                           child: Stack(
                             children: [
                               // Draggable & spring-animated Liquid Glass Lens Pill
@@ -227,46 +246,70 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                 child: Transform.scale(
                                   scaleX: scaleX,
                                   scaleY: scaleY,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(999),
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: _isDragging
-                                            ? const [
-                                                Color.fromRGBO(
-                                                    255, 255, 255, 0.84),
-                                                Color.fromRGBO(
-                                                    210, 230, 255, 0.64),
-                                              ]
-                                            : const [
-                                                Color.fromRGBO(
-                                                    218, 233, 254, 0.72),
-                                                Color.fromRGBO(
-                                                    196, 220, 253, 0.52),
-                                              ],
-                                      ),
-                                      border: Border.all(
-                                        color: _isDragging
-                                            ? const Color.fromRGBO(
-                                                255, 255, 255, 0.98)
-                                            : const Color.fromRGBO(
-                                                255, 255, 255, 0.85),
-                                        width: 1.0,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: _isDragging
+                                              ? const [
+                                                  Color.fromRGBO(
+                                                      255, 255, 255, 0.88),
+                                                  Color.fromRGBO(
+                                                      206, 228, 255, 0.66),
+                                                ]
+                                              : const [
+                                                  Color.fromRGBO(
+                                                      218, 233, 254, 0.74),
+                                                  Color.fromRGBO(
+                                                      194, 218, 253, 0.54),
+                                                ],
+                                        ),
+                                        border: Border.all(
                                           color: _isDragging
                                               ? const Color.fromRGBO(
-                                                  10, 132, 255, 0.18)
+                                                  255, 255, 255, 0.92)
                                               : const Color.fromRGBO(
-                                                  10, 132, 255, 0.10),
-                                          blurRadius: _isDragging ? 22 : 12,
-                                          offset: Offset(
-                                              0, _isDragging ? 8 : 3),
+                                                  191, 219, 254, 0.75),
+                                          width: 0.9,
                                         ),
-                                      ],
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: _isDragging
+                                                ? const Color.fromRGBO(
+                                                    10, 132, 255, 0.22)
+                                                : const Color.fromRGBO(
+                                                    10, 132, 255, 0.12),
+                                            blurRadius: _isDragging ? 22 : 12,
+                                            offset: Offset(
+                                                0, _isDragging ? 8 : 3),
+                                          ),
+                                        ],
+                                      ),
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          gradient: LinearGradient(
+                                            begin: Alignment(
+                                                -0.8 + glossShift, -1.0),
+                                            end: Alignment(
+                                                0.8 + glossShift, 0.6),
+                                            stops: const [0.0, 0.45, 1.0],
+                                            colors: [
+                                              Color.fromRGBO(255, 255, 255,
+                                                  _isDragging ? 0.55 : 0.32),
+                                              Color.fromRGBO(255, 255, 255,
+                                                  _isDragging ? 0.18 : 0.08),
+                                              Colors.transparent,
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -277,49 +320,41 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                                   final isActive = i == nearestIndex;
                                   final color = isActive
                                       ? const Color(0xFF0A84FF)
-                                      : const Color(0xFF16181D);
+                                      : const Color(0xFF111216);
 
                                   return Expanded(
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () {
-                                        _targetPos = i.toDouble();
-                                        _ensureRunning();
-                                        widget.onSelect(i);
-                                      },
-                                      child: Center(
-                                        child: AnimatedScale(
-                                          duration:
-                                              const Duration(milliseconds: 140),
-                                          scale: (isActive && _isDragging)
-                                              ? 1.05
-                                              : 1.0,
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                isActive
-                                                    ? item.activeIcon
-                                                    : item.icon,
-                                                size: 22,
+                                    child: Center(
+                                      child: AnimatedScale(
+                                        duration:
+                                            const Duration(milliseconds: 140),
+                                        scale: (isActive && _isDragging)
+                                            ? 1.05
+                                            : 1.0,
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isActive
+                                                  ? item.activeIcon
+                                                  : item.icon,
+                                              size: 22,
+                                              color: color,
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              item.label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                height: 1.1,
+                                                fontWeight: isActive
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
                                                 color: color,
                                               ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                item.label,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  height: 1.1,
-                                                  fontWeight: isActive
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
-                                                  color: color,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),
@@ -331,8 +366,6 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
                         );
                       },
                     ),
-                  ],
-                ),
               ),
             ),
           ),

@@ -61,8 +61,7 @@ void main() {
 
     // 1. Wavy blob hero gauge + In Bottle + Battery + Bluetooth cards
     expect(find.byType(WavyHydrationBlob), findsOneWidget);
-    expect(find.text('1350'), findsOneWidget);
-    expect(find.text('ml today'), findsOneWidget);
+    expect(find.bySemanticsLabel('1350 ml today'), findsOneWidget);
     expect(find.text('In Bottle'), findsOneWidget);
     expect(find.text('--'), findsOneWidget);
     expect(find.text(' /750 ml'), findsOneWidget);
@@ -73,16 +72,46 @@ void main() {
     expect(find.text('BLE not connected'), findsNWidgets(2));
     expect(find.textContaining('UV-C'), findsNothing);
 
-    // 2. Quick-log sheet adds 250 ml dynamically
+    // 2. Top-right info icon opens About Bottle Hydration Tracking sheet (and In Bottle does NOT open Quick Log Intake)
+    await tester.tap(find.text('In Bottle'));
+    await tester.pump();
+    expect(find.text('Quick Log Intake'), findsNothing);
+
     await tester.tap(find.byIcon(Icons.info_outline_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('Quick Log Intake'), findsOneWidget);
+    expect(find.text('About Bottle Hydration Tracking'), findsOneWidget);
 
-    await tester.tap(find.text('+250'));
+    await tester.tap(find.text('Done'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('1600'), findsOneWidget);
+    expect(find.text('About Bottle Hydration Tracking'), findsNothing);
+
+    // 2b. Insights month selector navigates to previous month and back
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+    await tester.pump();
+    final now = DateTime.now();
+    final prevMonth = DateTime(now.year, now.month - 1);
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final prevLabel = '${months[prevMonth.month - 1]} ${prevMonth.year}';
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.pump();
+    expect(find.text(prevLabel), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+    await tester.pump();
 
     // 3. 3-tab Pill Navigation Bar switches to Sharing & Profile
     expect(find.byType(Ios27LiquidNavBar), findsOneWidget);
@@ -91,7 +120,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Share Bottle'), findsOneWidget);
     expect(find.text('Leaderboard'), findsOneWidget);
-    expect(find.text('1600 ml'), findsOneWidget);
+    expect(find.text('1350 ml'), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pump();
@@ -102,6 +131,36 @@ void main() {
     expect(find.text('Recalibrate Empty Sensor'), findsOneWidget);
     expect(find.text('Firmware Updates'), findsOneWidget);
     expect(find.textContaining('UV-C'), findsNothing);
+
+    // 4. Inline Body Metrics steppers toggle via Edit / Done
+    expect(find.byIcon(Icons.add_rounded), findsNothing);
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    expect(find.text('Done'), findsOneWidget);
+    expect(find.byIcon(Icons.add_rounded), findsNWidgets(3));
+    expect(find.byIcon(Icons.remove_rounded), findsNWidgets(3));
+    await tester.tap(find.text('Done'));
+    await tester.pump();
+    expect(find.byIcon(Icons.add_rounded), findsNothing);
+
+    // 5. Plan My Water Intake opens as an in-shell sub-page with nav bar visible
+    await tester.tap(find.text('Plan My Water Intake'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Tailored from your activity & body metrics'), findsOneWidget);
+    expect(find.byType(Ios27LiquidNavBar), findsOneWidget);
+    await tester.tap(find.text('Profile').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('BODY METRICS'), findsOneWidget);
+
+    // 6. Log Out opens confirmation sheet
+    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.pump();
+    await tester.tap(find.text('Log Out'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Log Out of Viswas C Patil?'), findsOneWidget);
   });
 
   testWidgets(

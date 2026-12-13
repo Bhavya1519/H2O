@@ -83,25 +83,13 @@ class HydrationService extends ChangeNotifier {
   String _userScope = _defaultScope;
   bool _initialized = false;
 
-<<<<<<< HEAD
   // === Persisted User Preferences & Goals ===
   int _targetGoalMl = 2500;
-=======
-  // === IoT Bottle Telemetry ===
-  String _connectedDeviceName = 'H2O Sky Alpine 750ml';
-  String _homeBottleAsset = 'assets/images/home_bottle_sky_alpine.png';
-  String _firmwareVersion = 'v2.4.1';
-  int _batteryPercent = 92;
-  bool _isBatteryCharging = false;
-  double _waterTempCelsius = 16.5;
-  bool _isConnected = false;
->>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
   int _bottleCapacityMl = 750;
   String _homeBottleAsset = 'assets/images/home_bottle_sky_alpine.png';
   String? _lastPairedDeviceName;
   String? _lastPairedDeviceId;
 
-<<<<<<< HEAD
   // === Persisted Hydration Logs (Zero Hardcoded Initial Intake) ===
   final Map<String, int> _dailyTotals = {};
   final Map<String, Map<int, int>> _hourlyByDate = {};
@@ -112,6 +100,7 @@ class HydrationService extends ChangeNotifier {
   String? _connectedDeviceName;
   String? _firmwareVersion;
   int? _batteryPercent;
+  bool _isBatteryCharging = false;
   double? _waterTempCelsius;
   int? _bottleCurrentWaterMl;
   int? _rssi;
@@ -235,14 +224,6 @@ class HydrationService extends ChangeNotifier {
   }
 
   // === Public Hardware / Bottle Getters ===
-=======
-  String get connectedDeviceName => _connectedDeviceName;
-  String get homeBottleAsset => _homeBottleAsset;
-  String get firmwareVersion => _firmwareVersion;
-  int get batteryPercent => _batteryPercent;
-  bool get isBatteryCharging => _isBatteryCharging;
-  double get waterTempCelsius => _waterTempCelsius;
->>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
   bool get isConnected => _isConnected;
   String? get connectedDeviceName => _connectedDeviceName;
   String? get lastPairedDeviceName => _lastPairedDeviceName;
@@ -250,6 +231,7 @@ class HydrationService extends ChangeNotifier {
   String get homeBottleAsset => _homeBottleAsset;
   String? get firmwareVersion => _firmwareVersion;
   int? get batteryPercent => _batteryPercent;
+  bool get isBatteryCharging => _isBatteryCharging;
   double? get waterTempCelsius => _waterTempCelsius;
   int get bottleCapacityMl => _bottleCapacityMl;
   int? get bottleCurrentWaterMl => _bottleCurrentWaterMl;
@@ -354,6 +336,7 @@ class HydrationService extends ChangeNotifier {
     _connectedDeviceName = null;
     _firmwareVersion = null;
     _batteryPercent = null;
+    _isBatteryCharging = false;
     _waterTempCelsius = null;
     _bottleCurrentWaterMl = null;
     _rssi = null;
@@ -716,6 +699,7 @@ class HydrationService extends ChangeNotifier {
     _isConnected = false;
     _connectedDeviceName = null;
     _batteryPercent = null;
+    _isBatteryCharging = false;
     _waterTempCelsius = null;
     _firmwareVersion = null;
     _bottleCurrentWaterMl = null;
@@ -739,11 +723,11 @@ class HydrationService extends ChangeNotifier {
     int? currentIntakeMl,
     int? rssi,
   }) {
-<<<<<<< HEAD
     if (isConnected == false) {
       _isConnected = false;
       _connectedDeviceName = null;
       _batteryPercent = null;
+      _isBatteryCharging = false;
       _waterTempCelsius = null;
       _firmwareVersion = null;
       _bottleCurrentWaterMl = null;
@@ -753,10 +737,7 @@ class HydrationService extends ChangeNotifier {
     }
 
     if (battery != null) _batteryPercent = battery.clamp(0, 100);
-=======
-    if (battery != null) _batteryPercent = battery;
     if (isCharging != null) _isBatteryCharging = isCharging;
->>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
     if (waterTemp != null) _waterTempCelsius = waterTemp;
     if (deviceName != null && deviceName.trim().isNotEmpty) {
       _connectedDeviceName = deviceName.trim();

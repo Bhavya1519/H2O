@@ -554,7 +554,6 @@ void main() {
       await dev.stateController.close();
     });
 
-<<<<<<< HEAD
     test('decodes BLE temperature characteristics (0x2A6E sint16 and 0xFF14 float32)', () {
       // 18.45 °C = 1845 -> 0x0735 -> [0x35, 0x07]
       final sigBytes = ByteData(2)..setInt16(0, 1845, Endian.little);
@@ -574,7 +573,8 @@ void main() {
         ),
         closeTo(21.6, 0.01),
       );
-=======
+    });
+
     test('tracks both battery decrease and increase while charging', () {
       final notifier = container.read(waterBottleProvider.notifier);
 
@@ -610,7 +610,6 @@ void main() {
       state = container.read(waterBottleProvider).requireValue;
       expect(state.batteryPercent, 86);
       expect(state.isBatteryCharging, isFalse);
->>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
     });
   });
 }
