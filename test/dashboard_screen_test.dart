@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_flutter_app/core/theme/app_theme.dart';
@@ -68,8 +69,12 @@ void main() {
     expect(find.text('Bottle Battery'), findsOneWidget);
     expect(find.text('--%'), findsOneWidget);
     expect(find.text('Bluetooth'), findsOneWidget);
-    expect(find.text('Not Connected'), findsOneWidget);
-    expect(find.text('BLE not connected'), findsNWidgets(2));
+    expect(find.text('Standby'), findsNWidgets(2));
+    expect(find.text('Pair bottle for live fill'), findsOneWidget);
+    expect(find.text('Ready to pair'), findsOneWidget);
+    expect(find.text('Tap to pair'), findsOneWidget);
+    expect(find.text('Not Connected'), findsNothing);
+    expect(find.text('BLE not connected'), findsNothing);
     expect(find.textContaining('UV-C'), findsNothing);
 
     // 2. Top-right info icon opens About Bottle Hydration Tracking sheet (and In Bottle does NOT open Quick Log Intake)
@@ -113,7 +118,24 @@ void main() {
     await tester.tap(find.byIcon(Icons.chevron_right_rounded));
     await tester.pump();
 
-    // 3. 3-tab Pill Navigation Bar switches to Sharing & Profile
+    // 3. 3-tab Pill Navigation Bar switches to Sharing & Profile with haptic feedback
+    final hapticCalls = <dynamic>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          hapticCalls.add(call.arguments);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
     expect(find.byType(Ios27LiquidNavBar), findsOneWidget);
     await tester.tap(find.text('Sharing'));
     await tester.pump();
@@ -121,10 +143,17 @@ void main() {
     expect(find.text('Share Bottle'), findsOneWidget);
     expect(find.text('Leaderboard'), findsOneWidget);
     expect(find.text('1350 ml'), findsOneWidget);
+    expect(hapticCalls, ['HapticFeedbackType.lightImpact']);
+
+    // Tapping the already-active tab should not fire another vibration
+    await tester.tap(find.text('Sharing').last);
+    await tester.pump();
+    expect(hapticCalls.length, 1);
 
     await tester.tap(find.text('Profile'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    expect(hapticCalls.length, 2);
     expect(find.text('Viswas C Patil'), findsOneWidget);
     expect(find.text('viswas@h2o.app'), findsOneWidget);
     expect(find.text('Plan My Water Intake'), findsOneWidget);
@@ -212,6 +241,99 @@ void main() {
     expect(find.text('84%'), findsOneWidget);
     expect(find.text('Connected'), findsOneWidget);
     expect(find.text('Live bottle sync'), findsOneWidget);
+  });
+
+  testWidgets(
+      'DashboardScreen shows Charging indicator when bottle battery is charging',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          waterBottleProvider.overrideWith(
+            () => _FakeWaterBottleNotifier(
+              const WaterBottleState(
+                connectionStatus: BottleConnectionStatus.connected,
+                currentVolumeMl: 500,
+                totalCapacityMl: 750,
+                batteryPercent: 78,
+                hasBatteryReading: true,
+                isBatteryCharging: true,
+                isLiveBle: true,
+                hasLiveReading: true,
+                connectedDeviceName: 'H2O-Bottle',
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const DashboardScreen(),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Charging'), findsOneWidget);
+    expect(find.text('78%'), findsOneWidget);
+  });
+
+  testWidgets(
+      'DashboardScreen shows calm Standby state and previous synced values after BLE disconnects',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await HydrationService().initialize(userEmail: 'viswas@h2o.app');
+    HydrationService().updateTelemetry(
+      isConnected: true,
+      currentWaterMl: 420,
+      battery: 67,
+      deviceName: 'H2O-Bottle',
+    );
+    HydrationService().clearLiveBleTelemetry();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          waterBottleProvider.overrideWith(
+            () => _FakeWaterBottleNotifier(
+              const WaterBottleState(
+                connectionStatus: BottleConnectionStatus.disconnected,
+                totalCapacityMl: 750,
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const DashboardScreen(),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('420'), findsOneWidget);
+    expect(find.text('67%'), findsOneWidget);
+    expect(find.text('Standby'), findsOneWidget);
+    expect(find.text('Last sync'), findsOneWidget);
+    expect(find.textContaining('Last sync •'), findsOneWidget);
+    expect(find.text('BLE not connected'), findsNothing);
+    expect(find.text('Not Connected'), findsNothing);
   });
 }
 

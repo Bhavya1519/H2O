@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Exact Flutter port of the iOS 27 Liquid Glass bottom navigation bar from
 /// apple-health-ios27-preview.html: frosted translucent pill with top specular
@@ -46,6 +47,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
   bool _isDragging = false;
   bool _movedDuringPointer = false;
   int? _activePointerId;
+  int _lastNotifiedTab = 0;
   double _dragStartGlobalX = 0.0;
   double _dragStartPos = 0.0;
 
@@ -54,6 +56,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
     super.initState();
     _currentPos = widget.selectedIndex.toDouble();
     _targetPos = _currentPos;
+    _lastNotifiedTab = widget.selectedIndex;
     _ticker = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 1),
@@ -65,6 +68,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex && !_isDragging) {
       _targetPos = widget.selectedIndex.toDouble();
+      _lastNotifiedTab = widget.selectedIndex;
       _ensureRunning();
     }
   }
@@ -104,10 +108,24 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
       _activePointerId = event.pointer;
       _isDragging = true;
       _movedDuringPointer = false;
+      _lastNotifiedTab = widget.selectedIndex;
       _dragStartGlobalX = event.position.dx;
       _dragStartPos = _currentPos;
     });
     _ticker.stop();
+  }
+
+  void _selectTabWithHaptic(int tabIndex) {
+    if (tabIndex == _lastNotifiedTab && tabIndex == widget.selectedIndex) {
+      return;
+    }
+    if (tabIndex != _lastNotifiedTab) {
+      _lastNotifiedTab = tabIndex;
+      HapticFeedback.lightImpact();
+    }
+    if (tabIndex != widget.selectedIndex) {
+      widget.onSelect(tabIndex);
+    }
   }
 
   void _handlePointerMove(PointerMoveEvent event, double slotWidth) {
@@ -125,8 +143,8 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
       _velocity = nextVel;
       _currentPos = nextPos;
     });
-    if (_movedDuringPointer && previewTab != widget.selectedIndex) {
-      widget.onSelect(previewTab);
+    if (_movedDuringPointer && previewTab != _lastNotifiedTab) {
+      _selectTabWithHaptic(previewTab);
     }
   }
 
@@ -150,9 +168,7 @@ class _Ios27LiquidNavBarState extends State<Ios27LiquidNavBar>
       _targetPos = snapped.toDouble();
     });
     _ensureRunning();
-    if (snapped != widget.selectedIndex) {
-      widget.onSelect(snapped);
-    }
+    _selectTabWithHaptic(snapped);
   }
 
   void _handlePointerCancel(PointerCancelEvent event) {

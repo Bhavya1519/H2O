@@ -33,6 +33,7 @@ class _FakeBluetoothDevice implements BluetoothDevice {
   final DeviceIdentifier remoteId;
   @override
   final String platformName;
+  int disconnectCalls = 0;
   final StreamController<BluetoothConnectionState> stateController =
       StreamController<BluetoothConnectionState>.broadcast();
 
@@ -50,7 +51,45 @@ class _FakeBluetoothDevice implements BluetoothDevice {
     int timeout = 35,
     bool queue = true,
     int androidDelay = 2000,
-  }) async {}
+  }) async {
+    disconnectCalls++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeAdvertisementData implements AdvertisementData {
+  @override
+  final String advName;
+  @override
+  final bool connectable;
+  @override
+  final List<Guid> serviceUuids;
+
+  const _FakeAdvertisementData({
+    this.advName = '',
+    this.connectable = true,
+    this.serviceUuids = const [],
+  });
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeScanResult implements ScanResult {
+  @override
+  final BluetoothDevice device;
+  @override
+  final AdvertisementData advertisementData;
+  @override
+  final int rssi;
+
+  const _FakeScanResult({
+    required this.device,
+    required this.advertisementData,
+    this.rssi = -55,
+  });
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -322,16 +361,16 @@ void main() {
       expect(container.read(todayConsumedProvider), 160);
       expect(container.read(lastSipAmountProvider), 100);
 
-      // 4. Noise: -5 mL -> 835 mL (0x0343 -> [0x43, 0x03])
+      // 4. Small step: -5 mL -> 835 mL (below threshold, held against anchor)
       notifier.processIncomingBytes([0x43, 0x03]);
       expect(container.read(todayConsumedProvider), 160); // unchanged
       expect(container.read(lastSipAmountProvider), 100); // unchanged
       expect(container.read(currentVolumeProvider), 835);
 
-      // 5. Sip 3: -35 mL -> 800 mL (0x0320 -> [0x20, 0x03])
+      // 5. Sip 3: drops another 35 mL -> 800 mL (cumulative 840 -> 800 = 40 mL)
       notifier.processIncomingBytes([0x20, 0x03]);
-      expect(container.read(todayConsumedProvider), 195);
-      expect(container.read(lastSipAmountProvider), 35);
+      expect(container.read(todayConsumedProvider), 200);
+      expect(container.read(lastSipAmountProvider), 40);
       expect(container.read(currentVolumeProvider), 800);
     });
 
@@ -610,6 +649,276 @@ void main() {
       state = container.read(waterBottleProvider).requireValue;
       expect(state.batteryPercent, 86);
       expect(state.isBatteryCharging, isFalse);
+    });
+  });
+
+  group('ESP32 Hardware Fixes & Strict Bottle BLE Filtering', () {
+    late ProviderContainer container;
+
+    setUp(() {
+      HydrationService().resetForTest();
+      container = ProviderContainer();
+    });
+
+    tearDown(() {
+      container.dispose();
+    });
+
+    test('accumulates smoothed gradual load-cell weight drops (< 20 mL steps) into ml today', () {
+      final notifier = container.read(waterBottleProvider.notifier);
+
+      // Baseline starts at 0 g, then user adds 500 g weight on bottle / scale
+      final baseline = ByteData(4)..setFloat32(0, 0.0, Endian.little);
+      notifier.processIncomingBytes(baseline.buffer.asUint8List(), isFloat32Weight: true);
+
+      final added = ByteData(4)..setFloat32(0, 500.0, Endian.little);
+      notifier.processIncomingBytes(added.buffer.asUint8List(), isFloat32Weight: true);
+      expect(container.read(waterBottleProvider).requireValue.currentVolumeMl, 500);
+      expect(container.read(waterBottleProvider).requireValue.todayTotalConsumedMl, 0);
+
+      // Smoothed ESP32 load cell drops by 10 mL steps (< 20 mL per packet)
+      for (final w in [490.0, 480.0, 472.0, 455.0]) {
+        final b = ByteData(4)..setFloat32(0, w, Endian.little);
+        notifier.processIncomingBytes(b.buffer.asUint8List(), isFloat32Weight: true);
+      }
+
+      final state = container.read(waterBottleProvider).requireValue;
+      // 500 -> 480 triggers 20 mL, then 480 -> 455 triggers 25 mL => 45 mL total
+      expect(state.currentVolumeMl, 455);
+      expect(state.todayTotalConsumedMl, 45);
+      expect(HydrationService().currentIntakeMl, 45);
+    });
+
+    test('0xFF12 intake zero packet does not overwrite weight-detected ml today', () async {
+      final notifier = container.read(waterBottleProvider.notifier);
+      final dev = _FakeBluetoothDevice(
+        remoteId: const DeviceIdentifier('AA:11:22:33:44:55'),
+        platformName: 'H2O_Smart_Bottle',
+      );
+      final weightChar = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.smartBottleWeightChar,
+        serviceUuid: BottleBleUuids.smartBottleService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(read: true, notify: true),
+        initialReadBytes: (ByteData(4)..setFloat32(0, 600.0, Endian.little))
+            .buffer
+            .asUint8List(),
+      );
+      final intakeChar = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.smartBottleIntakeChar,
+        serviceUuid: BottleBleUuids.smartBottleService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(notify: true),
+      );
+
+      await notifier.attachCharacteristic(
+        weightChar,
+        intakeCharacteristic: intakeChar,
+        isFloat32Weight: true,
+      );
+
+      // Drop weight 600 -> 450 (sip of 150 mL)
+      weightChar.valueController.add(
+        (ByteData(4)..setFloat32(0, 450.0, Endian.little)).buffer.asUint8List(),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(container.read(waterBottleProvider).requireValue.todayTotalConsumedMl, 150);
+      expect(HydrationService().currentIntakeMl, 150);
+
+      // ESP32 sends 0xFF12 with consumedMl = 0, goalMl = 2800
+      final zeroIntake = ByteData(8)
+        ..setUint32(0, 0, Endian.little)
+        ..setUint32(4, 2800, Endian.little);
+      intakeChar.valueController.add(zeroIntake.buffer.asUint8List());
+      await Future<void>.delayed(Duration.zero);
+
+      final after = container.read(waterBottleProvider).requireValue;
+      expect(after.todayTotalConsumedMl, 150);
+      expect(HydrationService().currentIntakeMl, 150);
+      expect(after.dailyTargetMl, 2800);
+
+      await weightChar.valueController.close();
+      await intakeChar.valueController.close();
+      await dev.stateController.close();
+    });
+
+    test('GATT 0x2A19 battery characteristic detects charging when percentage increases', () async {
+      final notifier = container.read(waterBottleProvider.notifier);
+      final dev = _FakeBluetoothDevice(
+        remoteId: const DeviceIdentifier('BB:11:22:33:44:55'),
+        platformName: 'H2O_Smart_Bottle',
+      );
+      final weightChar = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.smartBottleWeightChar,
+        serviceUuid: BottleBleUuids.smartBottleService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(read: true, notify: true),
+        initialReadBytes: (ByteData(4)..setFloat32(0, 350.0, Endian.little))
+            .buffer
+            .asUint8List(),
+      );
+      final battChar = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.batteryLevelChar,
+        serviceUuid: BottleBleUuids.batteryService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(read: true, notify: true),
+        initialReadBytes: [70],
+      );
+
+      await notifier.attachCharacteristic(
+        weightChar,
+        batteryCharacteristic: battChar,
+        isFloat32Weight: true,
+      );
+
+      expect(container.read(waterBottleProvider).requireValue.batteryPercent, 70);
+      expect(container.read(waterBottleProvider).requireValue.isBatteryCharging, isFalse);
+
+      // Percentage increases -> detects charging automatically
+      battChar.valueController.add([71]);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(waterBottleProvider).requireValue.batteryPercent, 71);
+      expect(container.read(waterBottleProvider).requireValue.isBatteryCharging, isTrue);
+      expect(HydrationService().isBatteryCharging, isTrue);
+
+      // Stays charging while flat, clears when discharging
+      battChar.valueController.add([71]);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(waterBottleProvider).requireValue.isBatteryCharging, isTrue);
+
+      battChar.valueController.add([69]);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(waterBottleProvider).requireValue.isBatteryCharging, isFalse);
+
+      // Preserve previous synced data after disconnect
+      await notifier.detachCharacteristic();
+      expect(HydrationService().isConnected, isFalse);
+      expect(HydrationService().previousSyncedWaterMl, 350);
+      expect(HydrationService().previousSyncedBatteryPercent, 69);
+
+      await weightChar.valueController.close();
+      await battChar.valueController.close();
+      await dev.stateController.close();
+    });
+
+    test('attaching a new bottle disconnects any previously attached BLE device', () async {
+      final notifier = container.read(waterBottleProvider.notifier);
+      final devA = _FakeBluetoothDevice(
+        remoteId: const DeviceIdentifier('01:02:03:04:05:06'),
+        platformName: 'H2O-A',
+      );
+      final charA = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.smartBottleWeightChar,
+        serviceUuid: BottleBleUuids.smartBottleService,
+        device: devA,
+        properties: const _FakeCharacteristicProperties(notify: true),
+      );
+      final devB = _FakeBluetoothDevice(
+        remoteId: const DeviceIdentifier('0A:0B:0C:0D:0E:0F'),
+        platformName: 'H2O-B',
+      );
+      final charB = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.smartBottleWeightChar,
+        serviceUuid: BottleBleUuids.smartBottleService,
+        device: devB,
+        properties: const _FakeCharacteristicProperties(notify: true),
+      );
+
+      await notifier.attachCharacteristic(charA);
+      expect(devA.disconnectCalls, 0);
+      await notifier.attachCharacteristic(charB);
+      expect(devA.disconnectCalls, 1);
+      expect(
+        container.read(waterBottleProvider).requireValue.connectedDeviceName,
+        'H2O-B',
+      );
+
+      await charA.valueController.close();
+      await charB.valueController.close();
+      await devA.stateController.close();
+      await devB.stateController.close();
+    });
+
+    test('BleScanScreen strictly filters out watches, beacons, and non-bottle BLE services', () {
+      final dev = _FakeBluetoothDevice(
+        remoteId: const DeviceIdentifier('12:34:56:78:9A:BC'),
+        platformName: 'Galaxy Watch6',
+      );
+
+      // Watch advertising Heart Rate Service (0x180D) without H20 command char or bottle name
+      final heartRateChar = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.scaleTelemetryChar,
+        serviceUuid: BottleBleUuids.scaleService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(notify: true),
+      );
+      expect(
+        BleScanScreen.resolveGattCharacteristics(
+          [
+            _FakeBluetoothService(
+              serviceUuid: BottleBleUuids.scaleService,
+              characteristics: [heartRateChar],
+            ),
+          ],
+          deviceName: 'Galaxy Watch6',
+        ),
+        isNull,
+      );
+
+      // Random custom service (e.g. HID/audio) must NOT resolve as bottle
+      final randomChar = _FakeBluetoothCharacteristic(
+        characteristicUuid: Guid('0000aaaa-0000-1000-8000-00805f9b34fb'),
+        serviceUuid: Guid('00001812-0000-1000-8000-00805f9b34fb'),
+        device: dev,
+        properties: const _FakeCharacteristicProperties(notify: true),
+      );
+      expect(
+        BleScanScreen.resolveGattCharacteristics([
+          _FakeBluetoothService(
+            serviceUuid: Guid('00001812-0000-1000-8000-00805f9b34fb'),
+            characteristics: [randomChar],
+          ),
+        ]),
+        isNull,
+      );
+
+      // Scan result filtering rejects beacons & unrelated 0x180D wearables
+      final watchScan = _FakeScanResult(
+        device: dev,
+        advertisementData: _FakeAdvertisementData(
+          advName: 'Galaxy Watch6',
+          connectable: true,
+          serviceUuids: [BottleBleUuids.scaleService],
+        ),
+      );
+      expect(BleScanScreen.isBottleScanCandidate(watchScan), isFalse);
+
+      final beaconScan = _FakeScanResult(
+        device: _FakeBluetoothDevice(
+          remoteId: const DeviceIdentifier('22:33:44:55:66:77'),
+          platformName: 'H2O-Beacon',
+        ),
+        advertisementData: const _FakeAdvertisementData(
+          advName: 'H2O-Beacon',
+          connectable: false,
+        ),
+      );
+      expect(BleScanScreen.isBottleScanCandidate(beaconScan), isFalse);
+
+      final bottleScan = _FakeScanResult(
+        device: _FakeBluetoothDevice(
+          remoteId: const DeviceIdentifier('33:44:55:66:77:88'),
+          platformName: 'H2O_Smart_Bottle',
+        ),
+        advertisementData: _FakeAdvertisementData(
+          advName: 'H2O_Smart_Bottle',
+          connectable: true,
+          serviceUuids: [BottleBleUuids.smartBottleService],
+        ),
+        rssi: -52,
+      );
+      expect(BleScanScreen.isBottleScanCandidate(bottleScan), isTrue);
     });
   });
 }

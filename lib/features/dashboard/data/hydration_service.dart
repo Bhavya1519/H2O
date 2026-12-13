@@ -104,6 +104,9 @@ class HydrationService extends ChangeNotifier {
   double? _waterTempCelsius;
   int? _bottleCurrentWaterMl;
   int? _rssi;
+  int? _previousSyncedWaterMl;
+  int? _previousSyncedBatteryPercent;
+  DateTime? _previousSyncedAt;
 
   // === Reminder Preferences & Live Scheduling State ===
   bool _remindersEnabled = true;
@@ -121,6 +124,9 @@ class HydrationService extends ChangeNotifier {
   String get _kAsset => '${_scopePrefix}asset';
   String get _kLastPairedName => '${_scopePrefix}last_dev_name';
   String get _kLastPairedId => '${_scopePrefix}last_dev_id';
+  String get _kPrevSyncedWater => '${_scopePrefix}prev_water_ml';
+  String get _kPrevSyncedBattery => '${_scopePrefix}prev_battery';
+  String get _kPrevSyncedAt => '${_scopePrefix}prev_sync_ms';
   String get _kDailyTotals => '${_scopePrefix}daily_totals';
   String get _kHourlyMap => '${_scopePrefix}hourly_map';
   String get _kTodaySipsDate => '${_scopePrefix}sips_date';
@@ -236,6 +242,24 @@ class HydrationService extends ChangeNotifier {
   int get bottleCapacityMl => _bottleCapacityMl;
   int? get bottleCurrentWaterMl => _bottleCurrentWaterMl;
   int? get rssi => _rssi;
+  int? get previousSyncedWaterMl => _previousSyncedWaterMl;
+  int? get previousSyncedBatteryPercent => _previousSyncedBatteryPercent;
+  DateTime? get previousSyncedAt => _previousSyncedAt;
+  bool get hasPreviousSync =>
+      _previousSyncedWaterMl != null ||
+      _previousSyncedBatteryPercent != null ||
+      _previousSyncedAt != null ||
+      (_lastPairedDeviceName != null && _lastPairedDeviceName!.isNotEmpty);
+
+  String previousSyncAgeLabel([DateTime? now]) {
+    final syncedAt = _previousSyncedAt;
+    if (syncedAt == null) return 'Previous sync';
+    final diff = (now ?? _clock()).difference(syncedAt);
+    if (diff.inSeconds < 60) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
 
   // === Public Reminder Getters ===
   bool get remindersEnabled => _remindersEnabled;
@@ -340,6 +364,9 @@ class HydrationService extends ChangeNotifier {
     _waterTempCelsius = null;
     _bottleCurrentWaterMl = null;
     _rssi = null;
+    _previousSyncedWaterMl = null;
+    _previousSyncedBatteryPercent = null;
+    _previousSyncedAt = null;
     _remindersEnabled = true;
     _reminderIntervalMinutes = 60;
     _quietStartMinutes = 22 * 60;
@@ -378,6 +405,12 @@ class HydrationService extends ChangeNotifier {
         prefs.getString(_kAsset) ?? 'assets/images/home_bottle_sky_alpine.png';
     _lastPairedDeviceName = prefs.getString(_kLastPairedName);
     _lastPairedDeviceId = prefs.getString(_kLastPairedId);
+    _previousSyncedWaterMl = prefs.getInt(_kPrevSyncedWater);
+    _previousSyncedBatteryPercent = prefs.getInt(_kPrevSyncedBattery);
+    final prevSyncMs = prefs.getInt(_kPrevSyncedAt);
+    _previousSyncedAt = prevSyncMs != null
+        ? DateTime.fromMillisecondsSinceEpoch(prevSyncMs)
+        : null;
 
     _remindersEnabled = prefs.getBool(_kRemindersEnabled) ?? true;
     _reminderIntervalMinutes =
@@ -487,6 +520,18 @@ class HydrationService extends ChangeNotifier {
     }
     if (_lastPairedDeviceId != null) {
       await prefs.setString(_kLastPairedId, _lastPairedDeviceId!);
+    }
+    if (_previousSyncedWaterMl != null) {
+      await prefs.setInt(_kPrevSyncedWater, _previousSyncedWaterMl!);
+    }
+    if (_previousSyncedBatteryPercent != null) {
+      await prefs.setInt(_kPrevSyncedBattery, _previousSyncedBatteryPercent!);
+    }
+    if (_previousSyncedAt != null) {
+      await prefs.setInt(
+        _kPrevSyncedAt,
+        _previousSyncedAt!.millisecondsSinceEpoch,
+      );
     }
     await prefs.setBool(_kRemindersEnabled, _remindersEnabled);
     await prefs.setInt(_kReminderInterval, _reminderIntervalMinutes);
@@ -694,8 +739,23 @@ class HydrationService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears live hardware telemetry when BLE disconnects.
+  /// Clears live hardware telemetry when BLE disconnects while preserving
+  /// the most recent synced water level and battery for calm offline display.
   void clearLiveBleTelemetry() {
+    final hadLiveSession =
+        _isConnected ||
+        _bottleCurrentWaterMl != null ||
+        _batteryPercent != null;
+    if (_bottleCurrentWaterMl != null) {
+      _previousSyncedWaterMl = _bottleCurrentWaterMl;
+    }
+    if (_batteryPercent != null) {
+      _previousSyncedBatteryPercent = _batteryPercent;
+    }
+    if (hadLiveSession) {
+      _previousSyncedAt = _clock();
+      unawaited(_persistPrefs());
+    }
     _isConnected = false;
     _connectedDeviceName = null;
     _batteryPercent = null;
@@ -708,7 +768,8 @@ class HydrationService extends ChangeNotifier {
   }
 
   /// Update live telemetry received from bottle BLE GATT characteristics.
-  /// Passing `isConnected: false` automatically clears live hardware readings.
+  /// Passing `isConnected: false` clears live readings while keeping
+  /// previous synced snapshots intact.
   void updateTelemetry({
     int? battery,
     bool? isCharging,
@@ -723,7 +784,24 @@ class HydrationService extends ChangeNotifier {
     int? currentIntakeMl,
     int? rssi,
   }) {
+    var shouldPersistSnapshot = false;
     if (isConnected == false) {
+      final hadLiveSession =
+          _isConnected ||
+          _bottleCurrentWaterMl != null ||
+          _batteryPercent != null;
+      if (_bottleCurrentWaterMl != null) {
+        _previousSyncedWaterMl = _bottleCurrentWaterMl;
+        shouldPersistSnapshot = true;
+      }
+      if (_batteryPercent != null) {
+        _previousSyncedBatteryPercent = _batteryPercent;
+        shouldPersistSnapshot = true;
+      }
+      if (hadLiveSession) {
+        _previousSyncedAt = _clock();
+        shouldPersistSnapshot = true;
+      }
       _isConnected = false;
       _connectedDeviceName = null;
       _batteryPercent = null;
@@ -734,9 +812,18 @@ class HydrationService extends ChangeNotifier {
       _rssi = null;
     } else if (isConnected == true) {
       _isConnected = true;
+      _previousSyncedAt = _clock();
     }
 
-    if (battery != null) _batteryPercent = battery.clamp(0, 100);
+    if (battery != null) {
+      final clampedBattery = battery.clamp(0, 100);
+      _batteryPercent = clampedBattery;
+      if (_previousSyncedBatteryPercent != clampedBattery) {
+        _previousSyncedBatteryPercent = clampedBattery;
+        shouldPersistSnapshot = true;
+      }
+      _previousSyncedAt = _clock();
+    }
     if (isCharging != null) _isBatteryCharging = isCharging;
     if (waterTemp != null) _waterTempCelsius = waterTemp;
     if (deviceName != null && deviceName.trim().isNotEmpty) {
@@ -757,7 +844,13 @@ class HydrationService extends ChangeNotifier {
       _bottleCapacityMl = capacity.clamp(250, 3000);
     }
     if (currentWaterMl != null) {
-      _bottleCurrentWaterMl = currentWaterMl.clamp(0, 65535);
+      final clampedWater = currentWaterMl.clamp(0, 65535);
+      _bottleCurrentWaterMl = clampedWater;
+      if (_previousSyncedWaterMl != clampedWater) {
+        _previousSyncedWaterMl = clampedWater;
+        shouldPersistSnapshot = true;
+      }
+      _previousSyncedAt = _clock();
     }
     if (rssi != null) _rssi = rssi;
     if (currentIntakeMl != null) {
@@ -767,7 +860,8 @@ class HydrationService extends ChangeNotifier {
     if (deviceName != null ||
         deviceId != null ||
         homeBottleAsset != null ||
-        capacity != null) {
+        capacity != null ||
+        shouldPersistSnapshot) {
       unawaited(_persistPrefs());
     }
     notifyListeners();

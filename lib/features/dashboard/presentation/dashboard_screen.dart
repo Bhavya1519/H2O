@@ -1027,7 +1027,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             isBleConnected
                                 ? (bottleState.connectedDeviceName ??
                                     'Smart Bottle')
-                                : 'BLE Not Connected',
+                                : (_hydrationService.lastPairedDeviceName ??
+                                    'Bottle Offline'),
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -1038,7 +1039,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           Text(
                             isBleConnected
                                 ? 'Installed firmware: ${fw ?? "Unknown"}'
-                                : 'Connect your bottle via BLE to check firmware.',
+                                : (_hydrationService.hasPreviousSync
+                                    ? 'Last synced ${_hydrationService.previousSyncAgeLabel()} • Pair bottle to check updates.'
+                                    : 'Connect your bottle via BLE to check firmware.'),
                             style: const TextStyle(
                               fontSize: 12.5,
                               color: _inkMuted,
@@ -1055,15 +1058,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       decoration: BoxDecoration(
                         color: isBleConnected
                             ? const Color(0xFFE0F2FE)
-                            : const Color(0xFFFEE2E2),
+                            : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        isBleConnected ? 'Up to date' : 'Offline',
+                        isBleConnected ? 'Up to date' : 'Standby',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: isBleConnected ? _appleBlue : _roseError,
+                          color: isBleConnected ? _appleBlue : _inkMuted,
                         ),
                       ),
                     ),
@@ -1576,16 +1579,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }) {
     final isBleConnected = bottleState.isBleConnected;
     final capacityMl = bottleState.totalCapacityMl;
-    final inBottleMl =
-        isBleConnected && bottleState.hasLiveReading
-            ? bottleState.currentVolumeMl
-            : null;
+    final prevSyncedWaterMl = _hydrationService.previousSyncedWaterMl;
+    final prevSyncedBatteryPct = _hydrationService.previousSyncedBatteryPercent;
+    final hasPrevSync = !isBleConnected && _hydrationService.hasPreviousSync;
+    final prevSyncAge = _hydrationService.previousSyncAgeLabel();
+
+    final inBottleMl = isBleConnected && bottleState.hasLiveReading
+        ? bottleState.currentVolumeMl
+        : (!isBleConnected ? prevSyncedWaterMl : null);
     final inBottleRatio =
         (inBottleMl != null && capacityMl > 0)
             ? (inBottleMl / capacityMl).clamp(0.0, 1.0)
             : 0.0;
     final hasBattery = isBleConnected && bottleState.hasBatteryReading;
-    final batteryPct = hasBattery ? bottleState.batteryPercent : null;
+    final isCharging = hasBattery && bottleState.isBatteryCharging;
+    final batteryPct = hasBattery
+        ? bottleState.batteryPercent
+        : (!isBleConnected ? prevSyncedBatteryPct : null);
     final signalBars = _signalBarsFromRssi(bottleState.rssi, isBleConnected);
 
     final weekly = _hydrationService.last7Days;
@@ -1747,15 +1757,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 count: 22,
                 activeCount: (inBottleRatio * 22).round(),
                 height: 22,
+                activeColor: isBleConnected
+                    ? _appleBlue
+                    : const Color(0xFF93C5FD),
               ),
               if (!isBleConnected) ...[
                 const SizedBox(height: 8),
-                const Text(
-                  'BLE not connected',
-                  style: TextStyle(
+                Text(
+                  hasPrevSync && inBottleMl != null
+                      ? 'Last sync • $prevSyncAge'
+                      : 'Pair bottle for live fill',
+                  style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: _roseError,
+                    color: _inkMuted,
                   ),
                 ),
               ],
@@ -1778,8 +1793,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         Container(
                           width: 28,
                           height: 28,
-                          decoration: const BoxDecoration(
-                            color: _appleBlue,
+                          decoration: BoxDecoration(
+                            color: isCharging
+                                ? _greenToggle
+                                : (hasBattery
+                                    ? _appleBlue
+                                    : const Color(0xFF94A3B8)),
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(
@@ -1796,18 +1815,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: _pillGrey,
+                              color: isCharging
+                                  ? const Color(0xFFDCFCE7)
+                                  : _pillGrey,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              hasBattery
-                                  ? '${(batteryPct! * 0.14).round()}d left'
-                                  : 'Offline',
+                              isCharging
+                                  ? 'Charging'
+                                  : (hasBattery
+                                      ? '${(batteryPct! * 0.14).round()}d left'
+                                      : (batteryPct != null
+                                          ? 'Last sync'
+                                          : 'Standby')),
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
-                                color: _inkMuted,
+                                color: isCharging
+                                    ? const Color(0xFF15803D)
+                                    : _inkMuted,
                               ),
                             ),
                           ),
@@ -1826,7 +1853,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      hasBattery ? '$batteryPct%' : '--%',
+                      batteryPct != null ? '$batteryPct%' : '--%',
                       style: const TextStyle(
                         fontSize: 26,
                         height: 1.05,
@@ -1835,19 +1862,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    if (hasBattery)
+                    if (batteryPct != null)
                       _SegmentedCapsuleBar(
                         count: 10,
-                        activeCount: ((batteryPct! / 100) * 10).round(),
+                        activeCount: ((batteryPct / 100) * 10).round(),
                         height: 9,
+                        activeColor: isCharging
+                            ? _greenToggle
+                            : (hasBattery
+                                ? _appleBlue
+                                : const Color(0xFF93C5FD)),
                       )
                     else
                       const Text(
-                        'BLE not connected',
+                        'Ready to pair',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: _roseError,
+                          color: _inkMuted,
                         ),
                       ),
                   ],
@@ -1894,7 +1926,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             height: 8,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: isBleConnected ? _greenToggle : _roseError,
+                              color: isBleConnected
+                                  ? _greenToggle
+                                  : (hasPrevSync
+                                      ? const Color(0xFF60A5FA)
+                                      : const Color(0xFF94A3B8)),
                             ),
                           ),
                         ),
@@ -1912,19 +1948,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      isBleConnected ? 'Connected' : 'Not Connected',
+                      isBleConnected ? 'Connected' : 'Standby',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: isBleConnected ? 19 : 16.5,
+                        fontSize: isBleConnected ? 19 : 17.5,
                         height: 1.05,
                         fontWeight: FontWeight.w700,
-                        color: isBleConnected ? _appleBlue : _roseError,
+                        color: isBleConnected
+                            ? _appleBlue
+                            : const Color(0xFF334155),
                       ),
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      isBleConnected ? 'Live bottle sync' : 'Tap to pair',
+                      isBleConnected
+                          ? 'Live bottle sync'
+                          : (hasPrevSync
+                              ? '$prevSyncAge • Tap to pair'
+                              : 'Tap to pair'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 11.5,
                         height: 1.05,
@@ -2965,10 +3009,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             Text(
                               isBleConnected
                                   ? 'Zero cap sensor over BLE'
-                                  : 'BLE not connected',
-                              style: TextStyle(
+                                  : (_hydrationService.hasPreviousSync
+                                      ? 'Pair bottle • Last sync ${_hydrationService.previousSyncAgeLabel()}'
+                                      : 'Pair bottle over Bluetooth'),
+                              style: const TextStyle(
                                 fontSize: 12.5,
-                                color: isBleConnected ? _inkMuted : _roseError,
+                                color: _inkMuted,
                               ),
                             ),
                           ],
@@ -3009,10 +3055,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             Text(
                               isBleConnected
                                   ? 'Current ${fw ?? "Unknown"}'
-                                  : 'BLE not connected',
-                              style: TextStyle(
+                                  : (_hydrationService.hasPreviousSync
+                                      ? 'Pair bottle • Last sync ${_hydrationService.previousSyncAgeLabel()}'
+                                      : 'Pair bottle over Bluetooth'),
+                              style: const TextStyle(
                                 fontSize: 12.5,
-                                color: isBleConnected ? _inkMuted : _roseError,
+                                color: _inkMuted,
                               ),
                             ),
                           ],
@@ -3116,11 +3164,13 @@ class _SegmentedCapsuleBar extends StatelessWidget {
     required this.count,
     required this.activeCount,
     required this.height,
+    this.activeColor = const Color(0xFF1A84F0),
   });
 
   final int count;
   final int activeCount;
   final double height;
+  final Color activeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -3133,9 +3183,7 @@ class _SegmentedCapsuleBar extends StatelessWidget {
             height: height,
             margin: EdgeInsets.only(right: idx == count - 1 ? 0 : 4),
             decoration: BoxDecoration(
-              color: active
-                  ? const Color(0xFF1A84F0)
-                  : const Color(0xFFE8EDF3),
+              color: active ? activeColor : const Color(0xFFE8EDF3),
               borderRadius: BorderRadius.circular(99),
             ),
           ),

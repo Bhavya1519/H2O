@@ -304,6 +304,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
   BluetoothCharacteristic? _commandCharacteristic;
   BluetoothDevice? _activeDevice;
   bool _isBaselineEstablished = false;
+  int? _sipReferenceVolumeMl;
 
   /// Minimum volume drop in mL to qualify as an intentional sip (filters sensor noise/drift).
   static const int minSipThresholdMl = 20;
@@ -344,6 +345,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     _commandCharacteristic = null;
     _activeDevice = null;
     _isBaselineEstablished = false;
+    _sipReferenceVolumeMl = null;
   }
 
   // === Byte Decoding Helpers ===
@@ -459,6 +461,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     // Baseline establishment on initial packet
     if (!_isBaselineEstablished) {
       _isBaselineEstablished = true;
+      _sipReferenceVolumeMl = newVolume;
       state = AsyncData(
         current.copyWith(
           currentVolumeMl: newVolume,
@@ -482,18 +485,28 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     }
 
     final prevVolume = current.currentVolumeMl;
+    final refVolume = _sipReferenceVolumeMl ?? prevVolume;
     int nextLastSip = current.lastSipAmount;
     int nextTodayTotal = current.todayTotalConsumedMl;
     DateTime? nextTimestamp = current.lastSipTimestamp;
     int detectedDrop = 0;
 
-    if (newVolume < prevVolume) {
-      final drop = prevVolume - newVolume;
-      if (drop >= minSipThresholdMl) {
-        detectedDrop = drop;
-        nextLastSip = drop;
-        nextTodayTotal += drop;
+    if (newVolume > prevVolume) {
+      // Bottle weight/volume increased (refill or sensor recovery); raise the
+      // sip anchor when it exceeds the tracked peak so subsequent drops count.
+      if (newVolume > refVolume) {
+        _sipReferenceVolumeMl = newVolume;
+      }
+    } else if (newVolume < refVolume) {
+      // Accumulate smoothed ESP32 load-cell decreases against the peak anchor
+      // so gradual < 20 mL steps still trigger a verified sip once >= 20 mL.
+      final cumulativeDrop = refVolume - newVolume;
+      if (cumulativeDrop >= minSipThresholdMl) {
+        detectedDrop = cumulativeDrop;
+        nextLastSip = cumulativeDrop;
+        nextTodayTotal += cumulativeDrop;
         nextTimestamp = now;
+        _sipReferenceVolumeMl = newVolume;
       }
     }
 
@@ -557,27 +570,61 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     final consumedMl = byteData.getUint32(0, endian);
     final goalMl = byteData.getUint32(4, endian);
     final current = state.value ?? const WaterBottleState();
+    final hydration = HydrationService();
+    final existingIntake = hydration.isInitialized
+        ? hydration.currentIntakeMl
+        : current.todayTotalConsumedMl;
+
+    // Never allow a 0-valued firmware intake packet (e.g. uninitialized or
+    // stateless ESP32 counter) to overwrite app-detected/logged hydration intake.
+    final resolvedConsumedMl =
+        consumedMl > 0 &&
+            consumedMl >= existingIntake &&
+            consumedMl >= current.todayTotalConsumedMl
+        ? consumedMl
+        : null;
+
     state = AsyncData(
       current.copyWith(
-        todayTotalConsumedMl: consumedMl,
+        todayTotalConsumedMl:
+            resolvedConsumedMl ?? current.todayTotalConsumedMl,
         dailyTargetMl: goalMl > 0 ? goalMl : current.dailyTargetMl,
       ),
     );
-    HydrationService().updateTelemetry(
-      currentIntakeMl: consumedMl,
-    );
+    if (resolvedConsumedMl != null) {
+      hydration.updateTelemetry(currentIntakeMl: resolvedConsumedMl);
+    }
   }
 
-  void _applyBatteryLevel(int level) {
+  void _applyBatteryLevel(int level, {bool? isCharging}) {
     final clamped = level.clamp(0, 100);
     final current = state.value ?? const WaterBottleState();
+    final bool nextCharging;
+    if (isCharging != null) {
+      nextCharging = isCharging;
+    } else if (current.hasBatteryReading) {
+      if (clamped > current.batteryPercent) {
+        nextCharging = true;
+      } else if (clamped < current.batteryPercent) {
+        nextCharging = false;
+      } else {
+        nextCharging = current.isBatteryCharging;
+      }
+    } else {
+      nextCharging = current.isBatteryCharging;
+    }
+
     state = AsyncData(
       current.copyWith(
         batteryPercent: clamped,
         hasBatteryReading: true,
+        isBatteryCharging: nextCharging,
       ),
     );
-    HydrationService().updateTelemetry(battery: clamped);
+    HydrationService().updateTelemetry(
+      battery: clamped,
+      isCharging: nextCharging,
+    );
   }
 
   void _applyWaterTemperature(double celsius) {
@@ -603,7 +650,14 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     int? rssi,
     bool? isFloat32Weight,
   }) async {
+    final previousDevice = _activeDevice;
     _cleanupSubscriptions();
+    if (previousDevice != null &&
+        previousDevice.remoteId != characteristic.device.remoteId) {
+      try {
+        await previousDevice.disconnect();
+      } catch (_) {}
+    }
     _activeDevice = characteristic.device;
     _commandCharacteristic = commandCharacteristic;
 
@@ -621,6 +675,7 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         isLiveBle: true,
         hasLiveReading: false,
         hasBatteryReading: false,
+        isBatteryCharging: false,
         clearWaterTemp: true,
         clearFirmware: true,
         rssi: rssi,
@@ -699,13 +754,19 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
       try {
         if (batteryCharacteristic.properties.read) {
           final b = await batteryCharacteristic.read();
-          if (b.isNotEmpty) _applyBatteryLevel(b.first);
+          if (b.isNotEmpty) {
+            final isCharging = b.length >= 2 ? (b[1] & 0x01) != 0 : null;
+            _applyBatteryLevel(b.first, isCharging: isCharging);
+          }
         }
         if (enableNotifications && batteryCharacteristic.properties.notify) {
           await batteryCharacteristic.setNotifyValue(true);
           _batterySubscription = batteryCharacteristic.onValueReceived.listen(
             (b) {
-              if (b.isNotEmpty) _applyBatteryLevel(b.first);
+              if (b.isNotEmpty) {
+                final isCharging = b.length >= 2 ? (b[1] & 0x01) != 0 : null;
+                _applyBatteryLevel(b.first, isCharging: isCharging);
+              }
             },
             onError: (_) {},
           );
