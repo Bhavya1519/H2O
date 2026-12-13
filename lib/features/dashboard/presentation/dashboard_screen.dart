@@ -1321,6 +1321,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
+<<<<<<< HEAD
             IconButton(
               tooltip: 'Quick log & bottle info',
               onPressed: () => _showQuickLogSheet(bottleState, goalMl),
@@ -1328,6 +1329,437 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 Icons.info_outline_rounded,
                 color: _inkMuted,
                 size: 24,
+=======
+            const SizedBox(height: 6),
+
+            // Top Brand Bar ("H₂O / Drink Smart. Live Better." + BLE badge + Settings)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'H\u2082O',
+                          style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            height: 1.05,
+                            letterSpacing: -0.6,
+                            color: _navyDark,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Drink Smart. Live Better.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: _navySubtle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () {
+                      if (isLiveConnected) {
+                        BottleSettingsSheet.show(context, _hydrationService);
+                      } else {
+                        context.go('/ble-scan');
+                      }
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.90),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isLiveConnected
+                                  ? const Color(0xFF10B981)
+                                  : _blueAccent,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isLiveConnected ? 'ESP32 Live' : 'Pair ESP32',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: _navyDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  _FrostedCircleIconButton(
+                    icon: Icons.settings_outlined,
+                    onTap: () =>
+                        BottleSettingsSheet.show(context, _hydrationService),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 14),
+
+            // Top Frosted Summary Pill (Droplet | Intake / Target • % | Today v)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              child: _FrostedGlassCard(
+                borderRadius: 30,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xFF4FB3FF), Color(0xFF0077F5)],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.water_drop_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    Container(
+                      width: 1,
+                      height: 34,
+                      margin: const EdgeInsets.symmetric(horizontal: 14),
+                      color: _navyDark.withValues(alpha: 0.14),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                '$displayedIntake',
+                                style: const TextStyle(
+                                  fontSize: 27,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.6,
+                                  color: _navyDark,
+                                ),
+                              ),
+                              const Text(
+                                ' ml',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: _navyDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            'of $goalMl ml \u2022 $progressPct%',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: _navySubtle,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () =>
+                          setState(() => _showYesterday = !_showYesterday),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.90),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _showYesterday ? 'Yesterday' : 'Today',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: _navyDark,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 16,
+                              color: _navyDark,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Live Load-Cell Reading Pill (shows real-time bottle volume/grams)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              child: GestureDetector(
+                onTap: () {
+                  if (bottleState.connectionStatus.isConnected) {
+                    BottleSettingsSheet.show(context, _hydrationService);
+                  } else {
+                    context.go('/ble-scan');
+                  }
+                },
+                child: _FrostedGlassCard(
+                  borderRadius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.sensors_rounded,
+                        size: 18,
+                        color: isLiveConnected
+                            ? const Color(0xFF059669)
+                            : _blueAccent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isLiveConnected
+                              ? (bottleState.hasLiveReading
+                                  ? 'Live Load Cell'
+                                  : 'Waiting for Load Cell...')
+                              : 'In Bottle (Load Cell)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: _navySubtle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _HomeBatteryBadge(
+                        batteryPercent: bottleState.batteryPercent,
+                        isLive: isLiveConnected,
+                        isCharging: bottleState.isBatteryCharging,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '${bottleState.currentVolumeMl} ml • ${bottleState.fillPercentage}%',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: _navyDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // Open center stage so the floating 4K bottle & waves take spotlight
+            const Spacer(),
+
+            // Compact Today's Goal Frosted Card
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: _FrostedGlassCard(
+                borderRadius: 24,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 15,
+                                  color: _navySubtle,
+                                ),
+                                SizedBox(width: 7),
+                                Text(
+                                  "Today's Goal",
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: _navySubtle,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(
+                                  '$goalMl',
+                                  style: const TextStyle(
+                                    fontSize: 25,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                    color: _navyDark,
+                                  ),
+                                ),
+                                const Text(
+                                  ' ml',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: _navyDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              const SizedBox(height: 12),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: SizedBox(
+                                  height: 11,
+                                  child: Stack(
+                                    children: [
+                                      Positioned.fill(
+                                        child: ColoredBox(
+                                          color: const Color(0xFFBBD9F5)
+                                              .withValues(alpha: 0.85),
+                                        ),
+                                      ),
+                                      FractionallySizedBox(
+                                        widthFactor:
+                                            progressRatio.clamp(0.06, 1.0),
+                                        heightFactor: 1.0,
+                                        child: const DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.all(
+                                              Radius.circular(999),
+                                            ),
+                                            gradient: LinearGradient(
+                                              colors: [
+                                                Color(0xFF008CFF),
+                                                Color(0xFF006BE6),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '$progressPct%',
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _navyDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Single-line Motivational Tip Pill
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              child: _FrostedGlassCard(
+                borderRadius: 20,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _blueAccent.withValues(alpha: 0.14),
+                      ),
+                      child: const Icon(
+                        Icons.lightbulb_outline_rounded,
+                        color: _blueAccent,
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _tipForProgress(progressPct),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: _navyDark,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+>>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
               ),
             ),
           ],
@@ -1723,6 +2155,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ],
                     ),
                   ),
+<<<<<<< HEAD
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: weekly.map((day) {
@@ -1762,6 +2195,28 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                       );
                     }).toList(),
+=======
+                  Expanded(
+                    child: _MetricItem(
+                      label: 'Fill',
+                      value: '${bottleState.fillPercentage}%',
+                    ),
+                  ),
+                  Expanded(
+                    child: _MetricItem(
+                      label: 'Last Sip',
+                      value: '${bottleState.lastSipAmount} ml',
+                    ),
+                  ),
+                  Expanded(
+                    child: _MetricItem(
+                      label: bottleState.isBatteryCharging ? 'Charging' : 'Battery',
+                      value: (bottleState.isLiveBle &&
+                              bottleState.connectionStatus.isConnected)
+                          ? '${bottleState.batteryPercent}%'
+                          : '--%',
+                    ),
+>>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
                   ),
                 ],
               ),
@@ -2601,8 +3056,138 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 }
 
+<<<<<<< HEAD
 class _IosCard extends StatelessWidget {
   const _IosCard({
+=======
+class _HomeBatteryBadge extends StatelessWidget {
+  const _HomeBatteryBadge({
+    required this.batteryPercent,
+    required this.isLive,
+    this.isCharging = false,
+  });
+
+  final int batteryPercent;
+  final bool isLive;
+  final bool isCharging;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = batteryPercent.clamp(0, 100);
+    final Color tone;
+    final IconData icon;
+    if (!isLive) {
+      tone = const Color(0xFF64748B);
+      icon = Icons.battery_unknown_rounded;
+    } else if (isCharging) {
+      tone = const Color(0xFF0284C7);
+      icon = Icons.battery_charging_full_rounded;
+    } else if (pct >= 50) {
+      tone = const Color(0xFF059669);
+      icon = pct >= 85 ? Icons.battery_full_rounded : Icons.battery_5_bar_rounded;
+    } else if (pct >= 20) {
+      tone = const Color(0xFFD97706);
+      icon = Icons.battery_3_bar_rounded;
+    } else {
+      tone = const Color(0xFFE11D48);
+      icon = Icons.battery_alert_rounded;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: tone),
+          const SizedBox(width: 3),
+          Text(
+            isLive ? '$pct%' : '--%',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: tone,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetricItem extends StatelessWidget {
+  const _MetricItem({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11.5, color: Color(0xFF4C6891)),
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0B1B48),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FrostedCircleIconButton extends StatelessWidget {
+  const _FrostedCircleIconButton({
+    required this.icon,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipOval(
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Material(
+          color: Colors.white.withValues(alpha: 0.62),
+          shape: CircleBorder(
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.88)),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 42,
+              height: 42,
+              child: Icon(icon, color: const Color(0xFF0B1B48), size: 22),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FrostedGlassCard extends StatelessWidget {
+  const _FrostedGlassCard({
+>>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
     required this.child,
     required this.padding,
     this.onTap,

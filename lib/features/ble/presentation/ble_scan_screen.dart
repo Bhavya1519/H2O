@@ -531,8 +531,13 @@ class _BleScanScreenState extends State<BleScanScreen>
 
       HydrationService().updateTelemetry(
         deviceName: bottle.name,
+<<<<<<< HEAD
         deviceId: bottle.id,
         rssi: liveRssi,
+=======
+        battery: bottle.isLiveBle ? null : bottle.batteryPercent,
+        capacity: bottle.isLiveBle ? null : 750,
+>>>>>>> ebc9704cd772e222ce6a762c4bbfc08f23e79861
         isConnected: true,
         homeBottleAsset: bottle.homeAssetPath,
       );
