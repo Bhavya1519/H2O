@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../water_tracker/presentation/water_provider.dart';
 import '../../data/hydration_service.dart';
+import 'firmware_update_sheet.dart';
 
 /// Modal bottom sheet displaying H2O IoT bottle hardware diagnostics, live load-cell
 /// readings, calibration controls, capacity configuration, and reminder cadence.
@@ -319,11 +320,26 @@ class BottleSettingsSheet extends ConsumerWidget {
                         height: 36,
                         color: AppColors.glassBorder,
                       ),
-                      _buildSpecItem(
-                        Icons.memory_rounded,
-                        firmwareText,
-                        'Firmware',
-                        AppColors.cyanAccent,
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => FirmwareUpdateSheet.show(
+                          context,
+                          service: service,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: _buildSpecItem(
+                            Icons.memory_rounded,
+                            firmwareText,
+                            bottleState.isOtaSupported
+                                ? 'Firmware (OTA)'
+                                : 'Firmware',
+                            AppColors.cyanAccent,
+                          ),
+                        ),
                       ),
                       Container(
                         width: 1,

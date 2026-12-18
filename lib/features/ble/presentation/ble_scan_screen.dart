@@ -20,6 +20,8 @@ class ResolvedBottleGatt {
   final BluetoothCharacteristic? battery;
   final BluetoothCharacteristic? firmware;
   final BluetoothCharacteristic? temperature;
+  final BluetoothCharacteristic? otaControl;
+  final BluetoothCharacteristic? otaData;
   final bool isFloat32Weight;
 
   const ResolvedBottleGatt({
@@ -29,6 +31,8 @@ class ResolvedBottleGatt {
     this.battery,
     this.firmware,
     this.temperature,
+    this.otaControl,
+    this.otaData,
     this.isFloat32Weight = false,
   });
 }
@@ -137,6 +141,9 @@ class BleScanScreen extends StatefulWidget {
       findService(BottleBleUuids.environmentalSensingService),
       BottleBleUuids.temperatureChar,
     );
+    final otaSvc = findService(BottleBleUuids.otaService);
+    final otaControlChar = findChar(otaSvc, BottleBleUuids.otaControlChar);
+    final otaDataChar = findChar(otaSvc, BottleBleUuids.otaDataChar);
 
     final smartSvc = findService(BottleBleUuids.smartBottleService);
     if (smartSvc != null) {
@@ -150,6 +157,8 @@ class BleScanScreen extends StatefulWidget {
           firmware: firmwareChar,
           temperature: findChar(smartSvc, BottleBleUuids.smartBottleTempChar) ??
               envTempChar,
+          otaControl: otaControlChar,
+          otaData: otaDataChar,
           isFloat32Weight: true,
         );
       }
@@ -179,6 +188,8 @@ class BleScanScreen extends StatefulWidget {
             battery: batteryChar,
             firmware: firmwareChar,
             temperature: scaleTemp ?? envTempChar,
+            otaControl: otaControlChar,
+            otaData: otaDataChar,
             isFloat32Weight: false,
           );
         }
@@ -549,6 +560,8 @@ class _BleScanScreenState extends State<BleScanScreen>
               batteryCharacteristic: gatt.battery,
               firmwareCharacteristic: gatt.firmware,
               temperatureCharacteristic: gatt.temperature,
+              otaControlCharacteristic: gatt.otaControl,
+              otaDataCharacteristic: gatt.otaData,
               deviceName: bottle.name,
               rssi: liveRssi,
               isFloat32Weight: gatt.isFloat32Weight,

@@ -27,6 +27,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/firmware/h2o_scale.bin
     - assets/videos/h2o_intro.mp4
     - assets/images/height_figure_female.png
     - assets/images/height_figure_male.png

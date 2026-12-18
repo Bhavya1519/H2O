@@ -335,6 +335,71 @@ void main() {
     expect(find.text('BLE not connected'), findsNothing);
     expect(find.text('Not Connected'), findsNothing);
   });
+
+  testWidgets(
+      'DashboardScreen Firmware Updates sheet reports USB setup required when connected bottle lacks 0xFF20 OTA service',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await AuthService().markSessionActive(
+      email: 'viswas@h2o.app',
+      displayName: 'Viswas C Patil',
+    );
+    await HydrationService().initialize(userEmail: 'viswas@h2o.app');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          waterBottleProvider.overrideWith(
+            () => _FakeWaterBottleNotifier(
+              WaterBottleState(
+                connectionStatus: BottleConnectionStatus.connected,
+                currentVolumeMl: 480,
+                totalCapacityMl: 750,
+                batteryPercent: 84,
+                hasBatteryReading: true,
+                firmwareVersion: '1.0.0',
+                isLiveBle: true,
+                hasLiveReading: true,
+                isOtaSupported: false,
+                connectedDeviceName: 'H2O-Bottle',
+                lastReadingTimestamp: DateTime.now(),
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const DashboardScreen(),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.tap(find.text('Profile'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Firmware Updates'), findsOneWidget);
+    expect(
+      find.text('Current 1.0.0 • USB OTA setup needed'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Firmware Updates'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Bottle Firmware Update'), findsOneWidget);
+    expect(find.text('USB Once'), findsOneWidget);
+  });
 }
 
 class _FakeWaterBottleNotifier extends WaterBottleNotifier {

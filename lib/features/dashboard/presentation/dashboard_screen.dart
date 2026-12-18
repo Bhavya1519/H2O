@@ -9,6 +9,8 @@ import '../../health/data/health_sync_service.dart';
 import '../../onboarding/presentation/onboarding_provider.dart';
 import '../../water_tracker/presentation/water_provider.dart';
 import '../data/hydration_service.dart';
+import 'widgets/bottle_settings_sheet.dart';
+import 'widgets/firmware_update_sheet.dart';
 import 'widgets/ios27_liquid_nav_bar.dart';
 
 /// Main H2O dashboard matching the Apple Health iOS 27 light-frost UI:
@@ -812,6 +814,68 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
+  Future<void> _showReferenceWeightCalibrationDialog(
+    WaterBottleNotifier notifier,
+  ) async {
+    final controller = TextEditingController(text: '200');
+    final grams = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Calibrate Scale Weight'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '1. First zero the empty scale using "Start Calibration".\n'
+              '2. Place an item of known weight on the load cell and enter its grams:',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Known reference weight (g)',
+                suffixText: 'g',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final val = double.tryParse(controller.text.trim());
+              if (val != null && val > 0) {
+                Navigator.pop(ctx, val);
+              }
+            },
+            child: const Text('Calibrate'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (grams == null || !mounted) return;
+    final ok = await notifier.calibrateReferenceWeight(grams);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Calibrated scale using ${grams.toStringAsFixed(0)} g reference weight.'
+              : 'BLE device did not accept calibration command.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _showRecalibrateSheet(WaterBottleState bottleState) async {
     final notifier = ref.read(waterBottleProvider.notifier);
     final isBleConnected = bottleState.isBleConnected;
@@ -877,10 +941,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: _appleBlue, width: 1.5),
                       ),
-                      child: const Center(
+                      child: Center(
                         child: Text(
-                          '0 ml',
-                          style: TextStyle(
+                          isBleConnected
+                              ? '${bottleState.currentVolumeMl} ml'
+                              : '0 ml',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: _appleBlue,
@@ -904,8 +971,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           const SizedBox(height: 4),
                           Text(
                             isBleConnected
-                                ? 'Pour out any remaining water and place the bottle upright on a flat table to zero the sensor.'
-                                : 'BLE is not connected. Pair your bottle first to zero the load-cell sensor.',
+                                ? 'Step 1: Zero the empty scale/bottle. Step 2: Place a known weight (e.g. 200 g or 500 g) and run Known-Weight Calibration.'
+                                : 'BLE is not connected. Pair your bottle first to zero or calibrate the load-cell sensor.',
                             style: const TextStyle(
                               fontSize: 12.5,
                               color: _inkMuted,
@@ -955,6 +1022,46 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                 ),
               ),
+              if (isBleConnected && notifier.canSendCommands) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          await _showReferenceWeightCalibrationDialog(notifier);
+                        },
+                        icon: const Icon(Icons.scale_rounded, size: 17),
+                        label: const Text('Calibrate Weight'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          BottleSettingsSheet.show(context, _hydrationService);
+                        },
+                        icon: const Icon(Icons.tune_rounded, size: 17),
+                        label: const Text('Scale Tools'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -963,142 +1070,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Future<void> _showFirmwareSheet(WaterBottleState bottleState) async {
-    final isBleConnected = bottleState.isBleConnected;
-    final fw = bottleState.firmwareVersion ?? _hydrationService.firmwareVersion;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Bottle Firmware Update',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: _inkPrimary,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Done'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: _pillGrey,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isBleConnected
-                                ? (bottleState.connectedDeviceName ??
-                                    'Smart Bottle')
-                                : (_hydrationService.lastPairedDeviceName ??
-                                    'Bottle Offline'),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: _inkPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            isBleConnected
-                                ? 'Installed firmware: ${fw ?? "Unknown"}'
-                                : (_hydrationService.hasPreviousSync
-                                    ? 'Last synced ${_hydrationService.previousSyncAgeLabel()} • Pair bottle to check updates.'
-                                    : 'Connect your bottle via BLE to check firmware.'),
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: _inkMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isBleConnected
-                            ? const Color(0xFFE0F2FE)
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        isBleConnected ? 'Up to date' : 'Standby',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: isBleConnected ? _appleBlue : _inkMuted,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    if (!isBleConnected) context.go('/ble-scan');
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _appleBlue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    isBleConnected ? 'Close' : 'Pair BLE Bottle',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    await FirmwareUpdateSheet.show(
+      context,
+      service: _hydrationService,
     );
   }
 
@@ -3053,11 +3027,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              isBleConnected
-                                  ? 'Current ${fw ?? "Unknown"}'
-                                  : (_hydrationService.hasPreviousSync
-                                      ? 'Pair bottle • Last sync ${_hydrationService.previousSyncAgeLabel()}'
-                                      : 'Pair bottle over Bluetooth'),
+                              bottleState.isOtaInProgress
+                                  ? 'Updating ${(bottleState.otaProgress * 100).round()}%...'
+                                  : (isBleConnected
+                                      ? (bottleState.isOtaSupported
+                                          ? 'Current ${fw ?? "Unknown"} • BLE OTA Ready'
+                                          : 'Current ${fw ?? "Unknown"} • USB OTA setup needed')
+                                      : (_hydrationService.hasPreviousSync
+                                          ? 'Pair bottle • Last sync ${_hydrationService.previousSyncAgeLabel()}'
+                                          : 'Pair bottle over Bluetooth')),
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: _inkMuted,
@@ -3075,9 +3053,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           color: const Color(0xFFE0F2FE),
                           borderRadius: BorderRadius.circular(999),
                         ),
-                        child: const Text(
-                          'Update',
-                          style: TextStyle(
+                        child: Text(
+                          bottleState.isOtaInProgress
+                              ? '${(bottleState.otaProgress * 100).round()}%'
+                              : 'Update',
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: _appleBlue,

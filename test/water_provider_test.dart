@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_flutter_app/core/utils/esp_firmware_image.dart';
 import 'package:my_flutter_app/features/ble/presentation/ble_scan_screen.dart';
 import 'package:my_flutter_app/features/dashboard/data/hydration_service.dart';
 import 'package:my_flutter_app/features/water_tracker/presentation/water_provider.dart';
@@ -112,6 +113,7 @@ class _FakeBluetoothCharacteristic implements BluetoothCharacteristic {
   List<int> initialReadBytes;
   final List<List<int>> writtenPayloads = [];
   bool notifyEnabled = false;
+  void Function(List<int> value)? onWrite;
 
   _FakeBluetoothCharacteristic({
     required this.characteristicUuid,
@@ -119,6 +121,7 @@ class _FakeBluetoothCharacteristic implements BluetoothCharacteristic {
     required this.device,
     required this.properties,
     this.initialReadBytes = const [],
+    this.onWrite,
   });
 
   @override
@@ -145,6 +148,7 @@ class _FakeBluetoothCharacteristic implements BluetoothCharacteristic {
     int timeout = 15,
   }) async {
     writtenPayloads.add(value);
+    onWrite?.call(value);
   }
 
   @override
@@ -566,8 +570,16 @@ void main() {
       expect(state.todayTotalConsumedMl, 45);
       expect(state.packetCount, 2);
 
-      // Verify BLE scale commands
+      // Verify BLE scale commands (and ensure taring resets sip baseline so
+      // dropping back to 0 after taring does not fabricate consumed hydration)
+      final totalBeforeTare = container.read(waterBottleProvider).requireValue.todayTotalConsumedMl;
       expect(await notifier.tareScale(), isTrue);
+      telem.valueController.add([0x00, 0x00, 97]);
+      await pumpEventQueue();
+      expect(
+        container.read(waterBottleProvider).requireValue.todayTotalConsumedMl,
+        totalBeforeTare,
+      );
       expect(await notifier.calibrateReferenceWeight(500), isTrue);
       expect(await notifier.setBottleCapacityMl(750), isTrue);
       expect(await notifier.sendReminderGlow(), isTrue);
@@ -919,6 +931,207 @@ void main() {
         rssi: -52,
       );
       expect(BleScanScreen.isBottleScanCandidate(bottleScan), isTrue);
+    });
+  });
+
+  group('BLE Firmware OTA & Image Verification', () {
+    Uint8List buildSyntheticEspFirmware({
+      String version = '1.1.0',
+      String projectName = 'h2o_scale',
+      int bodyBytes = 640,
+    }) {
+      final totalLen = 0x120 + bodyBytes;
+      final buf = Uint8List(totalLen);
+      buf[0] = 0xE9; // ESP image header magic
+      final bd = ByteData.sublistView(buf);
+      bd.setUint32(0x20, 0xABCD5432, Endian.little);
+      final verBytes = version.codeUnits;
+      buf.setRange(0x30, 0x30 + verBytes.length, verBytes);
+      final projBytes = projectName.codeUnits;
+      buf.setRange(0x50, 0x50 + projBytes.length, projBytes);
+      for (var i = 0x120; i < totalLen; i++) {
+        buf[i] = (i * 31 + 7) & 0xFF;
+      }
+      return buf;
+    }
+
+    test('parses ESP-IDF image header, version, and IEEE CRC32', () {
+      expect(
+        EspFirmwareImage.computeCrc32(Uint8List.fromList('123456789'.codeUnits)),
+        0xCBF43926,
+      );
+
+      final imageBytes = buildSyntheticEspFirmware(version: '1.2.3');
+      final parsed = EspFirmwareImage.parse(imageBytes);
+      expect(parsed.projectName, 'h2o_scale');
+      expect(parsed.version, '1.2.3');
+      expect(parsed.sizeBytes, imageBytes.length);
+      expect(parsed.crc32, EspFirmwareImage.computeCrc32(imageBytes));
+
+      expect(
+        EspFirmwareImage.isUpdateAvailable(
+          deviceVersion: '1.0.0',
+          targetVersion: '1.1.0',
+        ),
+        isTrue,
+      );
+      expect(
+        EspFirmwareImage.isUpdateAvailable(
+          deviceVersion: 'v1.1.0',
+          targetVersion: '1.1.0',
+        ),
+        isFalse,
+      );
+      expect(
+        EspFirmwareImage.isUpdateAvailable(
+          deviceVersion: null,
+          targetVersion: '1.1.0',
+        ),
+        isTrue,
+      );
+    });
+
+    test('resolveGattCharacteristics resolves BLE OTA 0xFF20 service and streams firmware update', () async {
+      final dev = _FakeBluetoothDevice(
+        remoteId: const DeviceIdentifier('44:55:66:77:88:99'),
+        platformName: 'H2O-Bottle',
+      );
+      final telem = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.scaleTelemetryChar,
+        serviceUuid: BottleBleUuids.scaleService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(read: true, notify: true),
+        initialReadBytes: [0x20, 0x03, 92],
+      );
+      final cmd = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.scaleCommandChar,
+        serviceUuid: BottleBleUuids.scaleService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(write: true),
+      );
+      final fwRev = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.firmwareRevisionChar,
+        serviceUuid: BottleBleUuids.deviceInfoService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(read: true),
+        initialReadBytes: '1.0.0'.codeUnits,
+      );
+
+      final receivedImageBytes = <int>[];
+      int? expectedSize;
+      int? expectedCrc;
+      late final _FakeBluetoothCharacteristic otaCtrl;
+      otaCtrl = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.otaControlChar,
+        serviceUuid: BottleBleUuids.otaService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(
+          read: true,
+          write: true,
+          notify: true,
+        ),
+        onWrite: (payload) {
+          if (payload.isEmpty) return;
+          final op = payload[0];
+          if (op == 0x01 && payload.length == 9) {
+            final bd = ByteData.sublistView(Uint8List.fromList(payload));
+            expectedSize = bd.getUint32(1, Endian.little);
+            expectedCrc = bd.getUint32(5, Endian.little);
+            receivedImageBytes.clear();
+            Future.microtask(() {
+              final ack = ByteData(10)
+                ..setUint8(0, 0x01)
+                ..setUint8(1, 0x00)
+                ..setUint32(2, 0, Endian.little)
+                ..setUint32(6, expectedSize!, Endian.little);
+              otaCtrl.valueController.add(ack.buffer.asUint8List());
+            });
+          } else if (op == 0x02) {
+            final actualCrc = EspFirmwareImage.computeCrc32(
+              Uint8List.fromList(receivedImageBytes),
+            );
+            final status =
+                (receivedImageBytes.length == expectedSize &&
+                        actualCrc == expectedCrc)
+                    ? 0x00
+                    : 0x04;
+            Future.microtask(() {
+              final ack = ByteData(10)
+                ..setUint8(0, 0x02)
+                ..setUint8(1, status)
+                ..setUint32(2, receivedImageBytes.length, Endian.little)
+                ..setUint32(6, expectedSize ?? 0, Endian.little);
+              otaCtrl.valueController.add(ack.buffer.asUint8List());
+            });
+          }
+        },
+      );
+      final otaData = _FakeBluetoothCharacteristic(
+        characteristicUuid: BottleBleUuids.otaDataChar,
+        serviceUuid: BottleBleUuids.otaService,
+        device: dev,
+        properties: const _FakeCharacteristicProperties(write: true),
+        onWrite: receivedImageBytes.addAll,
+      );
+
+      final resolved = BleScanScreen.resolveGattCharacteristics(
+        [
+          _FakeBluetoothService(
+            serviceUuid: BottleBleUuids.scaleService,
+            characteristics: [telem, cmd],
+          ),
+          _FakeBluetoothService(
+            serviceUuid: BottleBleUuids.deviceInfoService,
+            characteristics: [fwRev],
+          ),
+          _FakeBluetoothService(
+            serviceUuid: BottleBleUuids.otaService,
+            characteristics: [otaCtrl, otaData],
+          ),
+        ],
+        deviceName: 'H2O-Bottle',
+      );
+      expect(resolved, isNotNull);
+      expect(resolved!.otaControl, equals(otaCtrl));
+      expect(resolved.otaData, equals(otaData));
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(waterBottleProvider.notifier);
+      await notifier.attachCharacteristic(
+        resolved.telemetry,
+        commandCharacteristic: resolved.command,
+        firmwareCharacteristic: resolved.firmware,
+        otaControlCharacteristic: resolved.otaControl,
+        otaDataCharacteristic: resolved.otaData,
+        deviceName: 'H2O-Bottle',
+      );
+
+      var state = container.read(waterBottleProvider).requireValue;
+      expect(state.isOtaSupported, isTrue);
+      expect(state.firmwareVersion, '1.0.0');
+
+      final fwBytes = buildSyntheticEspFirmware(version: '1.1.0', bodyBytes: 700);
+      final ok = await notifier.performBleOtaUpdate(firmwareBytes: fwBytes);
+      expect(ok, isTrue);
+
+      state = container.read(waterBottleProvider).requireValue;
+      expect(state.otaStage, BleOtaStage.rebooting);
+      expect(state.otaProgress, 1.0);
+      expect(Uint8List.fromList(receivedImageBytes), equals(fwBytes));
+
+      // Simulate ESP32 rebooting after OTA commit
+      await notifier.detachCharacteristic();
+      state = container.read(waterBottleProvider).requireValue;
+      expect(state.isBleConnected, isFalse);
+      expect(state.otaStage, BleOtaStage.succeeded);
+
+      await otaCtrl.valueController.close();
+      await otaData.valueController.close();
+      await telem.valueController.close();
+      await cmd.valueController.close();
+      await fwRev.valueController.close();
+      await dev.stateController.close();
     });
   });
 }

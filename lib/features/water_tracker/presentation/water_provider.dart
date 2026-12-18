@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/esp_firmware_image.dart';
 import '../../dashboard/data/hydration_service.dart';
 
 /// Known BLE service & characteristic UUIDs across ESP32 H2O firmware variants
@@ -48,6 +51,32 @@ class BottleBleUuids {
       Guid('0000181a-0000-1000-8000-00805f9b34fb');
   static final Guid temperatureChar =
       Guid('00002a6e-0000-1000-8000-00805f9b34fb');
+
+  // H20Hardware BLE OTA Service (`0xFF20`)
+  static final Guid otaService =
+      Guid('0000ff20-0000-1000-8000-00805f9b34fb');
+  static final Guid otaControlChar =
+      Guid('0000ff21-0000-1000-8000-00805f9b34fb');
+  static final Guid otaDataChar =
+      Guid('0000ff22-0000-1000-8000-00805f9b34fb');
+}
+
+/// Stage of an in-app Bluetooth LE Over-The-Air firmware update.
+enum BleOtaStage {
+  idle,
+  preparing,
+  uploading,
+  verifying,
+  rebooting,
+  succeeded,
+  failed,
+}
+
+extension BleOtaStageExtension on BleOtaStage {
+  bool get isInProgress =>
+      this == BleOtaStage.preparing ||
+      this == BleOtaStage.uploading ||
+      this == BleOtaStage.verifying;
 }
 
 /// Connection status enum for the IoT smart water bottle.
@@ -118,6 +147,21 @@ class WaterBottleState {
   /// Number of telemetry packets processed during the active session.
   final int packetCount;
 
+  /// True when connected firmware exposes the `0xFF20` BLE OTA GATT service.
+  final bool isOtaSupported;
+
+  /// Current BLE OTA transfer stage.
+  final BleOtaStage otaStage;
+
+  /// Normalized BLE OTA upload progress (`0.0` to `1.0`).
+  final double otaProgress;
+
+  /// Human-readable status update during or immediately after BLE OTA.
+  final String? otaStatusMessage;
+
+  /// Error message if the most recent BLE OTA attempt failed.
+  final String? otaError;
+
   const WaterBottleState({
     this.connectionStatus = BottleConnectionStatus.disconnected,
     this.currentVolumeMl = 1000,
@@ -137,10 +181,18 @@ class WaterBottleState {
     this.lastReadingTimestamp,
     this.connectedDeviceName,
     this.packetCount = 0,
+    this.isOtaSupported = false,
+    this.otaStage = BleOtaStage.idle,
+    this.otaProgress = 0.0,
+    this.otaStatusMessage,
+    this.otaError,
   });
 
   /// True only when an actual BLE connection is active.
   bool get isBleConnected => isLiveBle && connectionStatus.isConnected;
+
+  /// True while a firmware binary is actively being prepared, uploaded, or verified.
+  bool get isOtaInProgress => otaStage.isInProgress;
 
   /// Percentage of total capacity filled with water (0.0 to 1.0).
   double get fillRatio => totalCapacityMl > 0
@@ -213,6 +265,13 @@ class WaterBottleState {
     String? connectedDeviceName,
     bool clearConnectedDeviceName = false,
     int? packetCount,
+    bool? isOtaSupported,
+    BleOtaStage? otaStage,
+    double? otaProgress,
+    String? otaStatusMessage,
+    bool clearOtaStatus = false,
+    String? otaError,
+    bool clearOtaError = false,
   }) {
     return WaterBottleState(
       connectionStatus: connectionStatus ?? this.connectionStatus,
@@ -239,6 +298,12 @@ class WaterBottleState {
           ? null
           : (connectedDeviceName ?? this.connectedDeviceName),
       packetCount: packetCount ?? this.packetCount,
+      isOtaSupported: isOtaSupported ?? this.isOtaSupported,
+      otaStage: otaStage ?? this.otaStage,
+      otaProgress: otaProgress ?? this.otaProgress,
+      otaStatusMessage:
+          clearOtaStatus ? null : (otaStatusMessage ?? this.otaStatusMessage),
+      otaError: clearOtaError ? null : (otaError ?? this.otaError),
     );
   }
 
@@ -264,10 +329,15 @@ class WaterBottleState {
           hasLiveReading == other.hasLiveReading &&
           lastReadingTimestamp == other.lastReadingTimestamp &&
           connectedDeviceName == other.connectedDeviceName &&
-          packetCount == other.packetCount;
+          packetCount == other.packetCount &&
+          isOtaSupported == other.isOtaSupported &&
+          otaStage == other.otaStage &&
+          otaProgress == other.otaProgress &&
+          otaStatusMessage == other.otaStatusMessage &&
+          otaError == other.otaError;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         connectionStatus,
         currentVolumeMl,
         totalCapacityMl,
@@ -286,7 +356,12 @@ class WaterBottleState {
         lastReadingTimestamp,
         connectedDeviceName,
         packetCount,
-      );
+        isOtaSupported,
+        otaStage,
+        otaProgress,
+        otaStatusMessage,
+        otaError,
+      ]);
 
   @override
   String toString() =>
@@ -300,17 +375,35 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
   StreamSubscription<List<int>>? _intakeSubscription;
   StreamSubscription<List<int>>? _batterySubscription;
   StreamSubscription<List<int>>? _tempSubscription;
+  StreamSubscription<List<int>>? _otaCtrlSubscription;
   StreamSubscription<BluetoothConnectionState>? _deviceStateSubscription;
   BluetoothCharacteristic? _commandCharacteristic;
+  BluetoothCharacteristic? _otaControlCharacteristic;
+  BluetoothCharacteristic? _otaDataCharacteristic;
   BluetoothDevice? _activeDevice;
+  Completer<int>? _otaPendingAck;
+  int? _otaExpectedCmd;
+  bool _otaAbortedByDisconnect = false;
   bool _isBaselineEstablished = false;
   int? _sipReferenceVolumeMl;
 
   /// Minimum volume drop in mL to qualify as an intentional sip (filters sensor noise/drift).
   static const int minSipThresholdMl = 20;
 
+  static const String defaultFirmwareAssetPath =
+      'assets/firmware/h2o_scale.bin';
+  static const int _otaCmdBegin = 0x01;
+  static const int _otaCmdCommit = 0x02;
+  static const int _otaCmdAbort = 0x03;
+  static const int _otaEvtProgress = 0x04;
+
   bool get canSendCommands =>
       _commandCharacteristic != null &&
+      (state.value?.isBleConnected ?? false);
+
+  bool get canPerformBleOta =>
+      _otaControlCharacteristic != null &&
+      _otaDataCharacteristic != null &&
       (state.value?.isBleConnected ?? false);
 
   @override
@@ -340,10 +433,23 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     _batterySubscription = null;
     _tempSubscription?.cancel();
     _tempSubscription = null;
+    _otaCtrlSubscription?.cancel();
+    _otaCtrlSubscription = null;
     _deviceStateSubscription?.cancel();
     _deviceStateSubscription = null;
     _commandCharacteristic = null;
+    _otaControlCharacteristic = null;
+    _otaDataCharacteristic = null;
     _activeDevice = null;
+    _otaAbortedByDisconnect = true;
+    final pendingAck = _otaPendingAck;
+    if (pendingAck != null && !pendingAck.isCompleted) {
+      pendingAck.completeError(
+        StateError('Bluetooth connection closed before OTA finished.'),
+      );
+    }
+    _otaPendingAck = null;
+    _otaExpectedCmd = null;
     _isBaselineEstablished = false;
     _sipReferenceVolumeMl = null;
   }
@@ -646,6 +752,8 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     BluetoothCharacteristic? batteryCharacteristic,
     BluetoothCharacteristic? firmwareCharacteristic,
     BluetoothCharacteristic? temperatureCharacteristic,
+    BluetoothCharacteristic? otaControlCharacteristic,
+    BluetoothCharacteristic? otaDataCharacteristic,
     String? deviceName,
     int? rssi,
     bool? isFloat32Weight,
@@ -660,6 +768,9 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     }
     _activeDevice = characteristic.device;
     _commandCharacteristic = commandCharacteristic;
+    _otaControlCharacteristic = otaControlCharacteristic;
+    _otaDataCharacteristic = otaDataCharacteristic;
+    _otaAbortedByDisconnect = false;
 
     final useFloat32 = isFloat32Weight ??
         (characteristic.uuid == BottleBleUuids.smartBottleWeightChar);
@@ -681,6 +792,12 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         rssi: rssi,
         connectedDeviceName: resolvedName,
         packetCount: 0,
+        isOtaSupported:
+            otaControlCharacteristic != null && otaDataCharacteristic != null,
+        otaStage: BleOtaStage.idle,
+        otaProgress: 0.0,
+        clearOtaStatus: true,
+        clearOtaError: true,
       ),
     );
     HydrationService().updateTelemetry(
@@ -848,9 +965,11 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
 
   /// Detaches the current characteristic and clears live BLE telemetry.
   Future<void> detachCharacteristic() async {
+    final current = state.value ?? const WaterBottleState();
+    final wasRebootingOta = current.otaStage == BleOtaStage.rebooting;
+    final wasOtaInProgress = current.isOtaInProgress;
     _cleanupSubscriptions();
 
-    final current = state.value ?? const WaterBottleState();
     state = AsyncData(
       current.copyWith(
         connectionStatus: BottleConnectionStatus.disconnected,
@@ -864,6 +983,19 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
         clearLastReadingTimestamp: true,
         clearConnectedDeviceName: true,
         packetCount: 0,
+        isOtaSupported: false,
+        otaStage: wasRebootingOta
+            ? BleOtaStage.succeeded
+            : (wasOtaInProgress ? BleOtaStage.failed : BleOtaStage.idle),
+        otaProgress: wasRebootingOta ? 1.0 : 0.0,
+        otaStatusMessage: wasRebootingOta
+            ? 'Firmware updated! Reconnect bottle when ready.'
+            : null,
+        clearOtaStatus: !wasRebootingOta,
+        otaError: wasOtaInProgress
+            ? 'Bluetooth connection lost during firmware transfer.'
+            : null,
+        clearOtaError: !wasOtaInProgress,
       ),
     );
     HydrationService().clearLiveBleTelemetry();
@@ -902,11 +1034,24 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     }
   }
 
+  void _resetSipBaseline() {
+    _isBaselineEstablished = false;
+    _sipReferenceVolumeMl = null;
+  }
+
   /// Zeroes the load cell with nothing on it (`t` command / `0x01`).
-  Future<bool> tareScale() => _writeScaleCommand('t', smartCmd: const [0x01]);
+  Future<bool> tareScale() async {
+    final ok = await _writeScaleCommand('t', smartCmd: const [0x01]);
+    if (ok) _resetSipBaseline();
+    return ok;
+  }
 
   /// Records current weight on load cell as the empty bottle tare (`e` command).
-  Future<bool> setEmptyBottle() => _writeScaleCommand('e');
+  Future<bool> setEmptyBottle() async {
+    final ok = await _writeScaleCommand('e');
+    if (ok) _resetSipBaseline();
+    return ok;
+  }
 
   /// Calibrates the load cell using a known reference weight in grams (`c <g>` / `0x02`).
   Future<bool> calibrateReferenceWeight(double grams) async {
@@ -914,10 +1059,12 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
     final smartBytes = ByteData(5)
       ..setUint8(0, 0x02)
       ..setFloat32(1, grams, Endian.little);
-    return _writeScaleCommand(
+    final ok = await _writeScaleCommand(
       'c ${grams.toStringAsFixed(1)}',
       smartCmd: smartBytes.buffer.asUint8List(),
     );
+    if (ok) _resetSipBaseline();
+    return ok;
   }
 
   /// Updates the bottle capacity in mL on firmware (`m <ml>`) and app state.
@@ -937,6 +1084,270 @@ class WaterBottleNotifier extends AsyncNotifier<WaterBottleState> {
   /// Syncs the reminder cadence in minutes to bottle firmware if connected.
   Future<bool> syncReminderInterval(int minutes) =>
       _writeScaleCommand('r $minutes');
+
+  // === BLE Over-The-Air Firmware Update ===
+
+  static String _otaStatusLabel(int statusCode) {
+    switch (statusCode) {
+      case 0x01:
+        return 'Bottle rejected invalid OTA command.';
+      case 0x02:
+        return 'Bottle OTA state mismatch.';
+      case 0x03:
+        return 'Firmware binary size does not fit partition or mismatched.';
+      case 0x04:
+        return 'Firmware CRC32 checksum mismatch on bottle.';
+      case 0x05:
+        return 'ESP32 flash write or partition validation failed.';
+      default:
+        return 'Unknown OTA status code (0x${statusCode.toRadixString(16)}).';
+    }
+  }
+
+  void _updateOtaState({
+    BleOtaStage? stage,
+    double? progress,
+    String? statusMessage,
+    bool clearStatus = false,
+    String? error,
+    bool clearError = false,
+  }) {
+    final latest = state.value ?? const WaterBottleState();
+    state = AsyncData(
+      latest.copyWith(
+        otaStage: stage,
+        otaProgress: progress,
+        otaStatusMessage: statusMessage,
+        clearOtaStatus: clearStatus,
+        otaError: error,
+        clearOtaError: clearError,
+      ),
+    );
+  }
+
+  Future<int> _sendOtaControlAndAwaitAck(
+    BluetoothCharacteristic otaControl,
+    List<int> commandBytes, {
+    required int expectedCmd,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    final completer = Completer<int>();
+    _otaExpectedCmd = expectedCmd;
+    _otaPendingAck = completer;
+    try {
+      await otaControl.write(commandBytes, withoutResponse: false);
+      return await completer.future.timeout(timeout);
+    } finally {
+      if (identical(_otaPendingAck, completer)) {
+        _otaPendingAck = null;
+        _otaExpectedCmd = null;
+      }
+    }
+  }
+
+  /// Streams a firmware `.bin` over BLE GATT (`0xFF20`) using the connected
+  /// `H20Hardware` dual-OTA partition receiver, verifies CRC32, and reboots.
+  Future<bool> performBleOtaUpdate({
+    Uint8List? firmwareBytes,
+    String assetPath = defaultFirmwareAssetPath,
+  }) async {
+    final current = state.value ?? const WaterBottleState();
+    if (current.isOtaInProgress) {
+      return false;
+    }
+
+    final otaControl = _otaControlCharacteristic;
+    final otaData = _otaDataCharacteristic;
+    final device = _activeDevice;
+    if (otaControl == null ||
+        otaData == null ||
+        device == null ||
+        !current.isBleConnected) {
+      _updateOtaState(
+        stage: BleOtaStage.failed,
+        progress: 0.0,
+        clearStatus: true,
+        error: otaControl == null || otaData == null
+            ? 'Connected firmware does not expose BLE OTA service (0xFF20).'
+            : 'Bottle is not connected over Bluetooth.',
+      );
+      return false;
+    }
+
+    _otaAbortedByDisconnect = false;
+    _updateOtaState(
+      stage: BleOtaStage.preparing,
+      progress: 0.0,
+      statusMessage: 'Validating firmware image...',
+      clearError: true,
+    );
+
+    EspFirmwareImage image;
+    try {
+      final rawBytes = firmwareBytes ??
+          (await rootBundle.load(assetPath)).buffer.asUint8List();
+      image = EspFirmwareImage.parse(rawBytes);
+    } catch (e) {
+      _updateOtaState(
+        stage: BleOtaStage.failed,
+        progress: 0.0,
+        clearStatus: true,
+        error: 'Unable to load firmware binary: $e',
+      );
+      return false;
+    }
+
+    try {
+      await _otaCtrlSubscription?.cancel();
+      _otaCtrlSubscription = otaControl.onValueReceived.listen(
+        (frame) {
+          if (frame.length < 10) return;
+          final evt = frame[0];
+          final status = frame[1];
+          final bd = ByteData.sublistView(Uint8List.fromList(frame));
+          final bytesRx = bd.getUint32(2, Endian.little);
+          final totalSz = bd.getUint32(6, Endian.little);
+
+          if (evt == _otaEvtProgress && status == 0 && totalSz > 0) {
+            final latest = state.value;
+            if (latest != null && latest.otaStage == BleOtaStage.uploading) {
+              final ratio = (bytesRx / totalSz).clamp(0.0, 1.0);
+              if (ratio > latest.otaProgress) {
+                _updateOtaState(
+                  progress: ratio,
+                  statusMessage:
+                      'Flashing v${image.version} (${(ratio * 100).round()}%)...',
+                );
+              }
+            }
+            return;
+          }
+
+          final pending = _otaPendingAck;
+          if (pending != null && !pending.isCompleted) {
+            if (status != 0 || evt == _otaExpectedCmd) {
+              pending.complete(status);
+            }
+          }
+        },
+        onError: (Object error) {
+          final pending = _otaPendingAck;
+          if (pending != null && !pending.isCompleted) {
+            pending.completeError(error);
+          }
+        },
+      );
+      if (otaControl.properties.notify) {
+        await otaControl.setNotifyValue(true);
+      }
+
+      var mtu = 185;
+      try {
+        final currentMtu = device.mtuNow;
+        if (currentMtu > 23) mtu = currentMtu;
+      } catch (_) {}
+      try {
+        final negotiated = await device.requestMtu(512, predelay: 0.05);
+        if (negotiated > 23) mtu = negotiated;
+      } catch (_) {}
+      final chunkSize = (mtu - 3).clamp(20, 480);
+
+      final beginPayload = ByteData(9)
+        ..setUint8(0, _otaCmdBegin)
+        ..setUint32(1, image.sizeBytes, Endian.little)
+        ..setUint32(5, image.crc32, Endian.little);
+
+      _updateOtaState(
+        stage: BleOtaStage.preparing,
+        statusMessage: 'Preparing OTA partition for v${image.version}...',
+      );
+
+      final beginStatus = await _sendOtaControlAndAwaitAck(
+        otaControl,
+        beginPayload.buffer.asUint8List(),
+        expectedCmd: _otaCmdBegin,
+      );
+      if (beginStatus != 0) {
+        throw StateError(_otaStatusLabel(beginStatus));
+      }
+
+      _updateOtaState(
+        stage: BleOtaStage.uploading,
+        progress: 0.0,
+        statusMessage: 'Transferring v${image.version} over Bluetooth...',
+      );
+
+      final canWriteNoRsp = otaData.properties.writeWithoutResponse;
+      final totalBytes = image.sizeBytes;
+      var lastUiPercent = -1;
+      var chunkIndex = 0;
+
+      for (var offset = 0; offset < totalBytes; offset += chunkSize) {
+        if (_otaAbortedByDisconnect) {
+          throw StateError('Bluetooth connection lost during firmware transfer.');
+        }
+        final end = math.min(offset + chunkSize, totalBytes);
+        final chunk = Uint8List.sublistView(image.bytes, offset, end);
+        // Periodic Write-With-Response pacing prevents NimBLE mbuf exhaustion.
+        final useAck =
+            !canWriteNoRsp || (chunkIndex % 12 == 11) || end == totalBytes;
+        await otaData.write(chunk, withoutResponse: !useAck);
+        chunkIndex++;
+
+        final pct = ((end * 100) / totalBytes).floor();
+        if (pct != lastUiPercent && (pct - lastUiPercent >= 2 || end == totalBytes)) {
+          lastUiPercent = pct;
+          final ratio = (end / totalBytes).clamp(0.0, 1.0);
+          _updateOtaState(
+            stage: BleOtaStage.uploading,
+            progress: ratio,
+            statusMessage: 'Uploading v${image.version} ($pct%)...',
+          );
+        }
+      }
+
+      _updateOtaState(
+        stage: BleOtaStage.verifying,
+        progress: 1.0,
+        statusMessage: 'Verifying checksum & switching boot slot...',
+      );
+
+      final commitStatus = await _sendOtaControlAndAwaitAck(
+        otaControl,
+        const [_otaCmdCommit],
+        expectedCmd: _otaCmdCommit,
+        timeout: const Duration(seconds: 20),
+      );
+      if (commitStatus != 0) {
+        throw StateError(_otaStatusLabel(commitStatus));
+      }
+
+      _updateOtaState(
+        stage: BleOtaStage.rebooting,
+        progress: 1.0,
+        statusMessage: 'Verified! Bottle is rebooting into v${image.version}...',
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      if (!_otaAbortedByDisconnect &&
+          identical(_otaControlCharacteristic, otaControl)) {
+        try {
+          await otaControl.write(
+            const [_otaCmdAbort],
+            withoutResponse: false,
+          );
+        } catch (_) {}
+      }
+      _updateOtaState(
+        stage: BleOtaStage.failed,
+        progress: 0.0,
+        clearStatus: true,
+        error: e.toString().replaceFirst('Bad state: ', ''),
+      );
+      return false;
+    }
+  }
 
   // === Manual & Sync Mutators ===
 
